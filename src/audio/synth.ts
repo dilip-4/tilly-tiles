@@ -197,3 +197,32 @@ export function turn(v: Voice): number {
   noise(v, f, v.t, 0.12);
   return 0.12;
 }
+
+/** Quake: a deep rumble that swells and fades, with a wobble in it. */
+export function rumble(v: Voice, duration: number, strength: number): number {
+  const s = 0.5 + 0.5 * strength;
+  const g = v.ctx.createGain();
+  const t = v.t;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.5 * s, t + 0.3);
+  g.gain.setValueAtTime(0.5 * s, t + Math.max(0.35, duration - 0.5));
+  g.gain.exponentialRampToValueAtTime(0.0001, t + duration + 0.2);
+  g.connect(v.out);
+  // Wobble: a slow tremolo on the rumble.
+  const trem = v.ctx.createGain();
+  trem.gain.value = 0.7;
+  trem.connect(g);
+  const lfo = v.ctx.createOscillator();
+  lfo.frequency.value = rand(5, 7);
+  const depth = v.ctx.createGain();
+  depth.gain.value = 0.3;
+  lfo.connect(depth);
+  depth.connect(trem.gain);
+  lfo.start(t);
+  lfo.stop(t + duration + 0.3);
+  const low = filter(v, 'lowpass', 140 + 80 * strength, 0.9, trem);
+  // Noise buffer is 1 s long: chain pieces to cover the whole quake.
+  for (let at = 0; at < duration + 0.2; at += 0.9) noise(v, low, t + at, Math.min(0.95, duration + 0.25 - at));
+  tone(v, 'sine', 48, 40, duration, trem, t, duration + 0.2);
+  return duration + 0.3;
+}

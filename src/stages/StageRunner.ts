@@ -38,6 +38,8 @@ export interface StageStatus {
   label: string;
   complete: boolean;
   bonus: boolean;
+  /** Quake stages: the build meets the goal and is ready for the quake. */
+  ready: boolean;
 }
 
 /** Ghost outline of one slot: soft fill + border, lying on the table. */
@@ -197,7 +199,7 @@ export class StageRunner {
   unsnapped = false;
   hintUsed = false;
   private goodFor = 0;
-  private lastStatus: StageStatus = { progress: 0, label: '', complete: false, bonus: false };
+  private lastStatus: StageStatus = { progress: 0, label: '', complete: false, bonus: false, ready: false };
 
   constructor(
     scene: THREE.Scene,
@@ -213,6 +215,9 @@ export class StageRunner {
     } else if (g.kind === 'tower') {
       this.rings = [new HeightRing(g.height, 1.7, '#ffb21c', '⭐'), new HeightRing(g.bonus, 1.35, '#9fb3c8', '🌟')];
       for (const r of this.rings) this.group.add(r.group);
+    } else if (g.kind === 'quake' && g.height) {
+      this.rings = [new HeightRing(g.height, 1.7, '#ff6a3d', '⭐')];
+      for (const r of this.rings) this.group.add(r.group);
     }
   }
 
@@ -220,6 +225,10 @@ export class StageRunner {
   framing(): { radius: number; target: THREE.Vector3; phi: number } {
     const g = this.stage.goal;
     if (g.kind === 'tower') return { radius: 8 + g.bonus * 1.1, target: new THREE.Vector3(0, g.bonus * 0.45, 0), phi: Math.PI * 0.4 };
+    if (g.kind === 'quake') {
+      const h = g.height ?? 1;
+      return { radius: 9 + h * 1.2, target: new THREE.Vector3(0, h * 0.4, 0), phi: Math.PI * 0.38 };
+    }
     const slots = g.kind === 'pattern' ? g.slots : g.kind === 'fold' ? g.start : g.net;
     const e = extent(slots);
     const size = Math.max(e.w, e.d * 1.3);
@@ -309,6 +318,24 @@ export class StageRunner {
       ok = best.closed;
       if (g.kind === 'fold') bonus = ok && !this.unsnapped;
       else bonus = ok && best.colors >= Math.min(best.size, STAGE_PLAY.colorfulMin);
+    } else if (g.kind === 'quake') {
+      // Ready when tall enough and/or the shape is closed; the quake decides the rest.
+      const parts: number[] = [];
+      let ready = this.tiles.count > 0;
+      if (g.height) {
+        const h = this.towerHeight();
+        parts.push(Math.min(1, h / g.height));
+        ready &&= h >= g.height;
+        this.rings[0]?.setReached(h >= g.height);
+      }
+      if (g.shape) {
+        const best = this.bestBuild(g.shape);
+        parts.push(best.progress);
+        ready &&= best.closed;
+      }
+      progress = parts.length ? parts.reduce((s, v) => s + v, 0) / parts.length : 0;
+      this.lastStatus = { progress, label: '', complete: false, bonus: false, ready: ready && !busy };
+      return this.lastStatus;
     } else {
       const h = this.towerHeight();
       progress = Math.min(1, h / g.height);
@@ -320,7 +347,7 @@ export class StageRunner {
     }
     const need = g.kind === 'pattern' ? STAGE_PLAY.settlePattern : STAGE_PLAY.settleBuild;
     this.goodFor = ok && !busy ? this.goodFor + dt : 0;
-    this.lastStatus = { progress, label, complete: this.goodFor >= need, bonus };
+    this.lastStatus = { progress, label, complete: this.goodFor >= need, bonus, ready: ok };
     return this.lastStatus;
   }
 
@@ -376,10 +403,11 @@ export class StageRunner {
   /** Show a shape's net as faint outlines (hint for "make a shape"). */
   showNet(): void {
     const g = this.stage.goal;
-    if (g.kind !== 'shape' || this.hintGhosts.length) return;
-    const e = extent(g.net);
+    const net = g.kind === 'shape' ? g.net : g.kind === 'quake' ? g.net : undefined;
+    if (!net || this.hintGhosts.length) return;
+    const e = extent(net);
     const dx = -(e.w / 2 + 1.5);
-    this.hintGhosts = g.net.map((s) => new SlotGhost({ ...s, pts: s.pts.map(([x, z]) => [x + dx, z] as XZ) }, 'hint'));
+    this.hintGhosts = net.map((s) => new SlotGhost({ ...s, pts: s.pts.map(([x, z]) => [x + dx, z] as XZ) }, 'hint'));
     for (const gh of this.hintGhosts) {
       this.group.add(gh.group);
       gh.flash();

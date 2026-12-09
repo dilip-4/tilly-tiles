@@ -18,6 +18,7 @@ export const ADVENTURE_ICONS = {
   back: svg('<path d="M15 5l-7 7 7 7"/>'),
   again: svg('<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v5h5"/>'),
   next: svg('<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>'),
+  quake: svg('<path d="M2 16c2-3 3 3 5 0s3 3 5 0 3 3 5 0 3 3 5 0"/><path d="M8 11.5 12 4l4 7.5"/><path d="M10 8h4"/>'),
   hint: svg('<path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z" fill="#ffd21c" fill-opacity=".55"/>'),
 } as const;
 
@@ -30,6 +31,7 @@ export const ACTION_ICONS = {
   redo: svg('<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>'),
   sound: svg('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/>'),
   muted: svg('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="m17 9 5 6M22 9l-5 6"/>'),
+  quake: svg('<path d="M2 16c2-3 3 3 5 0s3 3 5 0 3 3 5 0 3 3 5 0"/><path d="M8 11.5 12 4l4 7.5"/><path d="M10 8h4"/>'),
   crash: svg('<path d="M12 2.5l1.8 5.2 5.2-2.3-2.4 5 4.9 1.9-5 1.7 2.1 5.1-5.1-2.2L12 22l-1.6-5.1-5.2 2.2 2.2-5.1L2.5 12l5-1.8-2.3-5 5.2 2.3z"/>'),
   clear: svg('<path d="M3 21h18"/><path d="m14.5 4.5 5 5-8 8H6.5v-5z"/><path d="m11 8 5 5"/>'),
   trash: svg('<path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>'),

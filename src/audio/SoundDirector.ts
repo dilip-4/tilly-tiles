@@ -84,6 +84,10 @@ export class SoundDirector {
       this.audio.play('crash', { position });
       this.haptics.buzz(HAPTICS.crash, 0);
     });
+    events.on('quake', ({ strength, duration }) => {
+      this.audio.play('rumble', { strength, duration });
+      this.haptics.buzz(HAPTICS.quake, 0);
+    });
     events.on('celebrate', ({ position }) => {
       this.audio.play('fanfare', { position, delay: 0.15 });
       this.haptics.buzz(HAPTICS.celebrate, 0);

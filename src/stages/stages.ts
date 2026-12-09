@@ -16,7 +16,12 @@ export type Goal =
   /** Build a closed shape from scratch; the hint shows its net (4+ colours = bonus star). */
   | { kind: 'shape'; target: string; net: Slot[] }
   /** Build up to the star line; the higher line is the bonus star. */
-  | { kind: 'tower'; height: number; bonus: number };
+  | { kind: 'tower'; height: number; bonus: number }
+  /**
+   * Build it (tall enough and/or a closed shape), then press Quake: it has to
+   * still be standing afterwards. Nothing coming apart = bonus star.
+   */
+  | { kind: 'quake'; strength: number; height?: number; shape?: string; net?: Slot[] };
 
 export interface StageDef {
   id: string;
@@ -258,7 +263,19 @@ export const WORLDS: WorldDef[] = [
       { id: 'glow-5', title: 'Sunshine', emoji: '☀️', light: 'lightTable', shapes: ['triangle'], goal: { kind: 'pattern', slots: centered(sun()) } },
     ],
   },
-  { id: 'shake', name: 'Shake Survivors', emoji: '🌋', color: '#ff2d4a', stages: [], soon: true },
+  {
+    id: 'shake',
+    name: 'Shake Survivors',
+    emoji: '🌋',
+    color: '#ff2d4a',
+    stages: [
+      { id: 'shake-1', title: 'Wobbly friend', emoji: '🧍', shapes: ['square', 'rectangle'], goal: { kind: 'quake', strength: 0.45, height: 0.9 } },
+      { id: 'shake-2', title: 'Strong cube', emoji: '🧊', shapes: ['square'], goal: { kind: 'quake', strength: 0.6, shape: 'cube', net: cubeCross() } },
+      { id: 'shake-3', title: 'Pyramid power', emoji: '🔺', shapes: ['triangle'], goal: { kind: 'quake', strength: 0.7, shape: 'pyramid', net: tetraNet() } },
+      { id: 'shake-4', title: 'Quake tower', emoji: '🗼', goal: { kind: 'quake', strength: 0.6, height: 1.9 } },
+      { id: 'shake-5', title: 'Mega quake', emoji: '🏯', goal: { kind: 'quake', strength: 0.85, height: 2.9 } },
+    ],
+  },
 ];
 
 export const ALL_STAGES: StageDef[] = WORLDS.flatMap((w) => w.stages);

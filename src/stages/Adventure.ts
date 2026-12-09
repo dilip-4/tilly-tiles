@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { STAGE_PLAY, type LightModeId } from '../config';
+import { QUAKE, STAGE_PLAY, type LightModeId } from '../config';
 import type { AudioEngine } from '../audio/AudioEngine';
 import type { Haptics } from '../audio/SoundDirector';
 import type { Effects } from '../core/effects';
@@ -24,6 +24,8 @@ export interface AdventureHost {
   haptics: Haptics;
   effects: Effects;
   isDragging(): boolean;
+  /** Shake the table (the Quake button). */
+  quake(): void;
   /** Join a tile to whatever lines up with it (silent = no snap sound/sparkle). */
   connect(t: Tile, silent: boolean): number;
   /** Replace the whole build, forget undo history and selection. */
@@ -94,6 +96,9 @@ export class Adventure {
   private readonly hintBtn: HTMLButtonElement;
   private readonly card: HTMLDivElement;
   private finishTimer = 0;
+  private readonly quakeBtn: HTMLButtonElement;
+  /** Quake stage: the build was ready when the quake began; judged when it calms. */
+  private quakeCheck: { joins: number; timer: number } | null = null;
 
   constructor(private readonly host: AdventureHost) {
     this.freeBuild = loadFree();
@@ -110,12 +115,14 @@ export class Adventure {
     this.hudBar = el('div', 'goal-fill');
     bar.appendChild(this.hudBar);
     this.hintBtn = button('tool-btn small hint-btn', ADVENTURE_ICONS.hint, 'Hint', () => this.hint());
+    this.quakeBtn = button('tool-btn small quake-btn', ADVENTURE_ICONS.quake, 'Quake!', () => host.quake());
     this.hud.append(
       button('tool-btn small', ADVENTURE_ICONS.map, 'Stage map', () => this.openMap()),
       this.hudGoal,
       bar,
       this.hudLabel,
       button('tool-btn small', ADVENTURE_ICONS.again, 'Start again', () => this.restart()),
+      this.quakeBtn,
       this.hintBtn,
     );
     host.ui.appendChild(this.hud);
@@ -125,6 +132,7 @@ export class Adventure {
     host.ui.appendChild(this.card);
 
     host.events.on('drop', ({ tileId, tapped }) => this.autoFit(tileId, !!tapped));
+    host.events.on('quake', () => this.onQuake());
     host.events.on('unsnap', () => {
       if (this.runner) this.runner.unsnapped = true;
     });
@@ -259,7 +267,10 @@ export class Adventure {
     if (this.runner) this.leaveStage();
     this.tableIsFree = false;
     this.finishing = false;
+    this.quakeCheck = null;
     window.clearTimeout(this.finishTimer);
+    this.quakeBtn.hidden = stage.goal.kind !== 'quake';
+    this.quakeBtn.classList.remove('ready');
     const r = new StageRunner(this.host.scene, stage, this.host.tiles);
     this.runner = r;
     this.host.loadBuild(EMPTY);
@@ -325,6 +336,10 @@ export class Adventure {
     } else if (g.kind === 'shape') {
       r.showNet();
       toast(this.host.ui, '🧩 Lay them out like this, then fold!', 3200);
+    } else if (g.kind === 'quake') {
+      if (g.net) r.showNet();
+      else this.host.flashPiece('square');
+      toast(this.host.ui, g.net ? '🧩 Build this shape, then press 🌋!' : '🧱 Make it wide at the bottom, then press 🌋!', 3400);
     } else {
       this.host.flashPiece('square');
       toast(this.host.ui, '🧱 Stand tiles up and stack them!', 3200);
@@ -357,8 +372,8 @@ export class Adventure {
     saveProgress(this.progress);
     const kind = r.stage.goal.kind;
     // 3D shapes already got their cheer when they closed.
-    if (kind === 'pattern' || kind === 'tower') {
-      const center = new THREE.Vector3(0, kind === 'tower' ? 1.5 : 0.5, 0);
+    if (kind === 'pattern' || kind === 'tower' || kind === 'quake') {
+      const center = new THREE.Vector3(0, kind === 'pattern' ? 0.5 : 1.5, 0);
       this.host.effects.confetti(center, PALETTE.filter((c) => c.id !== 'clear').map((c) => new THREE.Color(c.hex)));
       this.host.events.emit('celebrate', { name: r.stage.title, tileIds: [], position: center });
     }
@@ -438,7 +453,26 @@ export class Adventure {
     if (this.evalTimer < STAGE_PLAY.evalInterval) return;
     const step = this.evalTimer;
     this.evalTimer = 0;
+    if (this.quakeCheck) {
+      // Wait for the shaking to calm, then see what is still standing.
+      this.quakeCheck.timer -= step;
+      if (this.quakeCheck.timer > 0) return;
+      const s = r.evaluate(1, false);
+      const joins = this.quakeCheck.joins;
+      this.quakeCheck = null;
+      if (s.ready) this.finish(this.host.tiles.graph.size >= joins);
+      else toast(this.host.ui, '💥 Oh no, it fell! Build it stronger and try again!', 3400);
+      return;
+    }
     const s = r.evaluate(step, this.host.isDragging());
+    if (r.stage.goal.kind === 'quake') {
+      const was = this.quakeBtn.classList.contains('ready');
+      this.quakeBtn.classList.toggle('ready', s.ready);
+      if (s.ready && !was) {
+        toast(this.host.ui, '🌋 Ready? Press the volcano!', 2600);
+        this.sinceProgress = 0;
+      }
+    }
     this.hudBar.style.width = `${Math.round(s.progress * 100)}%`;
     this.hudLabel.textContent = s.label;
     if (s.progress > this.bestProgress + 1e-3) {
@@ -447,6 +481,20 @@ export class Adventure {
       this.hintBtn.classList.remove('nudge');
     }
     if (s.complete) this.finish(s.bonus);
+  }
+
+  /** How hard the Quake button shakes: the stage's strength, or free-play default. */
+  get quakeStrength(): number | undefined {
+    const g = this.mode === 'stage' ? this.runner?.stage.goal : undefined;
+    return g?.kind === 'quake' ? g.strength : undefined;
+  }
+
+  private onQuake(): void {
+    const r = this.runner;
+    if (!r || this.mode !== 'stage' || this.finishing || r.stage.goal.kind !== 'quake') return;
+    this.quakeBtn.classList.remove('ready');
+    // Only a build that was ready gets judged; shaking early is just for fun.
+    if (r.evaluate(1, false).ready) this.quakeCheck = { joins: this.host.tiles.graph.size, timer: QUAKE.duration + QUAKE.calmAfter };
   }
 
   get stageRunner(): StageRunner | null {
@@ -465,6 +513,8 @@ function goalText(stage: StageDef): string {
       return `Build a ${g.target}!`;
     case 'tower':
       return 'Build up to the star!';
+    case 'quake':
+      return g.shape ? `Build a ${g.shape} that survives the quake!` : 'Build up to the star, then quake it!';
   }
 }
 
@@ -478,6 +528,8 @@ function bonusEmoji(stage: StageDef): string {
       return '🌈';
     case 'tower':
       return '🌟';
+    case 'quake':
+      return '🧲';
   }
 }
 
@@ -492,6 +544,8 @@ function bonusTip(stage: StageDef): string {
       return '🌈 Use lots of colours for another ★';
     case 'tower':
       return '🌟 Reach the higher star for another ★';
+    case 'quake':
+      return '🧲 Join more edges so nothing pops off for another ★';
   }
 }
 

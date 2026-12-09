@@ -86,6 +86,7 @@ function layouts(): { id: string; slots: Slot[] }[] {
     if (g.kind === 'pattern') out.push({ id: s.id, slots: g.slots });
     if (g.kind === 'fold') out.push({ id: s.id, slots: g.start });
     if (g.kind === 'shape') out.push({ id: s.id, slots: g.net });
+    if (g.kind === 'quake' && g.net) out.push({ id: s.id, slots: g.net });
   }
   return out;
 }
@@ -152,9 +153,22 @@ describe('progress', () => {
     recordStars(p, 'flat-3', 3);
     expect(worldUnlocked(p, 1)).toBe(true);
     expect(stageUnlocked(p, 1, 0)).toBe(true);
-    // The "coming soon" world never opens.
-    const soon = WORLDS.findIndex((w) => w.soon);
-    expect(worldUnlocked(Object.fromEntries(ALL_STAGES.map((s) => [s.id, 3])), soon)).toBe(false);
+    // Every world opens once everything before it is done.
+    const all = Object.fromEntries(ALL_STAGES.map((s) => [s.id, 3]));
+    WORLDS.forEach((_, i) => expect(worldUnlocked(all, i)).toBe(true));
+  });
+
+  it('quake stages ask for something to build and a fair shake', () => {
+    const quakes = ALL_STAGES.filter((s) => s.goal.kind === 'quake');
+    expect(quakes.length).toBe(5);
+    for (const s of quakes) {
+      const g = s.goal;
+      if (g.kind !== 'quake') continue;
+      expect(g.height !== undefined || g.shape !== undefined).toBe(true);
+      expect(g.strength).toBeGreaterThan(0);
+      expect(g.strength).toBeLessThanOrEqual(1);
+      if (g.shape) expect(g.net?.length).toBeGreaterThan(0);
+    }
   });
 
   it('stars only go up, and are counted', () => {

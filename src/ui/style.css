@@ -563,3 +563,16 @@ html, body {
 .finish-buttons .tool-btn { width: 64px; height: 64px; }
 .finish-buttons .tool-btn.primary { background: #2fd35a; color: #fff; width: 84px; height: 84px; animation: node-pulse 1.4s ease-in-out infinite; }
 @keyframes node-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+
+/* Quake stages: the volcano button bounces once the build is ready. */
+.quake-btn.ready { animation: quake-ready 0.9s ease-in-out infinite; background: #ffd9cc; box-shadow: 0 0 0 3px #ff6a3d; }
+@keyframes quake-ready {
+  0%, 100% { transform: translateY(0) scale(1); }
+  40% { transform: translateY(-4px) scale(1.12); }
+  60% { transform: translateY(0) scale(1.05) rotate(-4deg); }
+}
+@media (prefers-reduced-motion: reduce) { .quake-btn.ready { animation: none; } }
+
+.sp-grownup span small { display: block; font-size: 11px; opacity: 0.6; font-weight: 500; }
+.sp-grownup.holding { background: linear-gradient(90deg, #ffe1d6 0 100%) no-repeat; animation: hold-fill 1.2s linear forwards; background-size: 0 100%; border-radius: 10px; }
+@keyframes hold-fill { to { background-size: 100% 100%; } }

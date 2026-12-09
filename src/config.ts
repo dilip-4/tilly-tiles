@@ -294,6 +294,7 @@ export const HAPTICS = {
   unsnap: [25, 20, 15] as number[],
   crash: [40, 30, 60, 30, 90, 40, 50] as number[],
   celebrate: [20, 50, 20, 50, 70] as number[],
+  quake: [70, 40, 90, 40, 110, 40, 90, 40, 70, 40, 50] as number[],
 };
 
 /** Adventure mode (stages). */
@@ -315,4 +316,38 @@ export const STAGE_PLAY = {
   evalInterval: 0.15,
   /** Seconds between finishing and the stars card (time for the cheer). */
   finishDelay: 1.3,
+} as const;
+
+/** Quake: the table shakes and builds have to ride it out. */
+export const QUAKE = {
+  /** Seconds a quake lasts (button / device shake). */
+  duration: 2.2,
+  /** Shakes per second. */
+  frequency: 4.2,
+  /** Peak sideways acceleration of the table (units/s²; gravity is 98) for strength 0 and 1. */
+  minAccel: 12,
+  maxAccel: 95,
+  /** Seconds to ramp the shaking in and out. */
+  rampTime: 0.35,
+  /** Seconds after a quake before builds may settle / re-attract. */
+  calmAfter: 1,
+  /** Default strength of the Quake button in free play. */
+  defaultStrength: 0.55,
+  /** Camera shake (fraction of table travel). */
+  cameraShake: 0.35,
+} as const;
+
+/** Shaking the device itself (off unless a grown-up turns it on). */
+export const DEVICE_SHAKE = {
+  /** Linear acceleration (m/s², gravity removed) that counts as a jolt. */
+  threshold: 17,
+  /** Jolts needed, within `windowMs`. */
+  jolts: 3,
+  windowMs: 900,
+  /** Jolts closer than this are one jolt. */
+  minGapMs: 90,
+  /** After a shake, ignore the device for this long. */
+  cooldownMs: 3500,
+  /** Gravity estimate smoothing when only accelerationIncludingGravity exists. */
+  gravityAlpha: 0.9,
 } as const;

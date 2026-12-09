@@ -16,7 +16,8 @@ export type SoundName =
   | 'crash'
   | 'fanfare'
   | 'ui'
-  | 'turn';
+  | 'turn'
+  | 'rumble';
 
 export interface PlayOptions {
   /** World position for 3D panning (omit for UI sounds). */
@@ -27,6 +28,8 @@ export interface PlayOptions {
   freq?: number;
   /** Seconds from now. */
   delay?: number;
+  /** Length in seconds, for sounds that last (rumble). */
+  duration?: number;
 }
 
 type Recipe = (v: synth.Voice, o: PlayOptions) => number;
@@ -46,6 +49,7 @@ const RECIPES: Record<SoundName, Recipe> = {
   fanfare: (v) => synth.fanfare(v),
   ui: (v) => synth.uiTick(v),
   turn: (v) => synth.turn(v),
+  rumble: (v, o) => synth.rumble(v, o.duration ?? 2, o.strength ?? 0.5),
 };
 
 interface SampleManifest {

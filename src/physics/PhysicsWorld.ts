@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { AUDIO, LOOP, PHYSICS, WORLD } from '../config';
+import { AUDIO, LOOP, PHYSICS, QUAKE, WORLD } from '../config';
 import type { AppEvents, Emitter } from '../core/events';
 import { ConnectionGraph, type Connection } from '../snap/ConnectionGraph';
 import { segmentsOf } from '../snap/edges';
@@ -125,6 +125,11 @@ export class PhysicsWorld {
   private tick = 0;
   /** No magnetic re-attraction until this tick (lets Crash actually scatter). */
   private attractPausedUntil = 0;
+  /** Running quake: time so far, length (s), peak table acceleration (units/s²). */
+  private quakeState: { t: number; duration: number; accel: number; phase: number } | null = null;
+  private quakeQuietUntil = 0;
+  /** Where the table is pushed right now by a quake (x, z), for the camera shake. */
+  readonly quakeOffset = new THREE.Vector2();
   private readonly subDt = LOOP.fixedDt / PHYSICS.substeps;
 
   constructor(
@@ -552,6 +557,52 @@ export class PhysicsWorld {
    * solver leaves a tiny buzz in loaded joints that would otherwise make a
    * resting build creep across the table; real tiles just sit still.
    */
+  /**
+   * Shake the table for `duration` seconds. `strength` 0..1 sets how hard.
+   * Worked in the table's own frame: a shaking table is the same as every
+   * tile feeling a sideways push that swings back and forth (−m·a of the
+   * table). Friction does the rest, so wide, joined builds ride it out and
+   * tall, loose ones topple. (A moving kinematic table let resting tiles drop
+   * through it now and then; this way the table never moves.)
+   */
+  quake(strength: number, duration: number = QUAKE.duration): void {
+    const s = Math.min(1, Math.max(0, strength));
+    this.quakeState = { t: 0, duration, accel: QUAKE.minAccel + (QUAKE.maxAccel - QUAKE.minAccel) * s, phase: Math.random() * Math.PI * 2 };
+    this.release();
+    for (const b of this.bodies.values()) b.body.wakeUp();
+    const ticks = Math.round((duration + QUAKE.calmAfter) * 60);
+    this.attractPausedUntil = Math.max(this.attractPausedUntil, this.tick + ticks);
+    this.quakeQuietUntil = this.tick + ticks;
+  }
+
+  get quaking(): boolean {
+    return this.quakeState !== null;
+  }
+
+  private moveTable(dt: number): void {
+    const q = this.quakeState;
+    if (!q) return;
+    q.t += dt;
+    if (q.t >= q.duration) {
+      this.quakeState = null;
+      this.quakeOffset.set(0, 0);
+      return;
+    }
+    // Smooth start and stop.
+    const ramp = Math.min(1, q.t / QUAKE.rampTime, (q.duration - q.t) / QUAKE.rampTime);
+    const w = 2 * Math.PI * QUAKE.frequency;
+    const sx = Math.sin(w * q.t + q.phase);
+    const sz = 0.65 * Math.sin(w * 1.37 * q.t + q.phase * 0.7 + 1);
+    // Table acceleration a = −A·sin(ωt) ⇒ its travel is (A/ω²)·sin(ωt): for the camera shake.
+    const ax = -q.accel * ramp * sx;
+    const az = -q.accel * ramp * sz;
+    this.quakeOffset.set((-ax / (w * w)), (-az / (w * w)));
+    for (const b of this.bodies.values()) {
+      if (!b.body.isDynamic()) continue;
+      b.body.applyImpulse({ x: -b.mass * ax * dt, y: 0, z: -b.mass * az * dt }, true);
+    }
+  }
+
   private settle(): void {
     const held = new Set<number>();
     if (this.hold) for (const id of this.hold.kind === 'group' ? this.hold.ids : [this.hold.id]) held.add(id);
@@ -695,6 +746,7 @@ export class PhysicsWorld {
   step(): void {
     this.syncHinges();
     for (let i = 0; i < PHYSICS.substeps; i++) {
+      this.moveTable(this.subDt);
       this.applyHold(this.subDt);
       this.wakeWholeBuilds();
       this.world.step();
@@ -703,7 +755,7 @@ export class PhysicsWorld {
     this.updateHingeDetents();
     this.listen();
     if (++this.tick % 4 === 0 && this.tick > this.attractPausedUntil) this.attractFreeTiles();
-    if (this.tick % PHYSICS.settleTicks === 0) this.settle();
+    if (this.tick % PHYSICS.settleTicks === 0 && this.tick > this.quakeQuietUntil) this.settle();
 
     const fallen: Tile[] = [];
     for (const b of this.bodies.values()) {

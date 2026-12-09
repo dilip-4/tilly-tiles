@@ -21,6 +21,8 @@ export interface AppEvents {
   turn: { position: THREE.Vector3 };
   /** Crash button. */
   crash: { position: THREE.Vector3 };
+  /** The table starts shaking (Quake button or a shaken device). */
+  quake: { position: THREE.Vector3; strength: number; duration: number };
   /** A closed 3D shape was completed (a cube, a pyramid…). */
   celebrate: { name: string; tileIds: number[]; position: THREE.Vector3 };
   /** Undo history changed. */

@@ -6,6 +6,8 @@ export interface Settings {
   volume: number;
   bedtime: boolean;
   vibration: boolean;
+  /** Shaking the device starts a quake (grown-ups turn this on). */
+  shake: boolean;
 }
 
 const KEY = 'tilly.settings';
@@ -15,6 +17,7 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: AUDIO.defaultVolume,
   bedtime: false,
   vibration: true,
+  shake: false,
 };
 
 export function loadSettings(): Settings {
@@ -27,6 +30,7 @@ export function loadSettings(): Settings {
       volume: typeof v.volume === 'number' && v.volume >= 0 && v.volume <= 1 ? v.volume : DEFAULT_SETTINGS.volume,
       bedtime: typeof v.bedtime === 'boolean' ? v.bedtime : DEFAULT_SETTINGS.bedtime,
       vibration: typeof v.vibration === 'boolean' ? v.vibration : DEFAULT_SETTINGS.vibration,
+      shake: typeof v.shake === 'boolean' ? v.shake : DEFAULT_SETTINGS.shake,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

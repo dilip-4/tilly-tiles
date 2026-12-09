@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { LIGHTING, LIMITS, QUALITY_AUTO, type LightModeId } from '../config';
+import { LIGHTING, LIMITS, QUAKE, QUALITY_AUTO, type LightModeId } from '../config';
 import { SunHandle } from '../interaction/SunHandle';
 import { AudioEngine } from '../audio/AudioEngine';
 import { Haptics, SoundDirector } from '../audio/SoundDirector';
+import { DeviceShake, deviceShakeSupported } from '../interaction/DeviceShake';
 import { SoundPanel } from '../ui/SoundPanel';
 import { Effects } from './effects';
 import { closedShapeName } from '../snap/closedShape';
@@ -177,6 +178,7 @@ export class App {
       { id: 'undo', icon: ACTION_ICONS.undo, label: 'Undo', onPress: () => this.undo() },
       { id: 'redo', icon: ACTION_ICONS.redo, label: 'Redo', onPress: () => this.redo() },
       { id: 'crash', icon: ACTION_ICONS.crash, label: 'Crash!', onPress: () => this.crash() },
+      { id: 'quake', icon: ACTION_ICONS.quake, label: 'Quake!', onPress: () => this.quake() },
     ]);
     new HoldButton(this.historyBar.el, ACTION_ICONS.clear, 'Clear all (hold)', 1000, () => this.clearAll(), () =>
       toast(this.ui, '✋ Hold to clear'),
@@ -198,7 +200,15 @@ export class App {
         }
       },
       typeof navigator.vibrate === 'function',
+      deviceShakeSupported(),
+      (on) => this.deviceShake.enable(on),
     );
+    if (this.settings.shake) {
+      // iOS only allows it from a tap: try now, else on the first touch.
+      void this.deviceShake.enable(true).then((ok) => {
+        if (!ok) window.addEventListener('pointerdown', () => void this.deviceShake.enable(this.settings.shake), { once: true });
+      });
+    }
     this.events.on('history', ({ canUndo, canRedo }) => {
       this.historyBar.setDisabled('undo', !canUndo);
       this.historyBar.setDisabled('redo', !canRedo);
@@ -221,6 +231,7 @@ export class App {
       haptics: this.haptics,
       effects: this.effects,
       isDragging: () => this.drag.dragging,
+      quake: () => this.quake(),
       connect: (t, silent) => this.drag.connectCoincident(t, 0.6, silent),
       loadBuild: (s) => this.loadBuild(s),
       snapshot: () => this.tiles.snapshot(),
@@ -400,6 +411,22 @@ export class App {
     window.setTimeout(() => {
       if (this.highlighted === ids) this.highlight([]);
     }, 2200);
+  }
+
+  private readonly deviceShake = new DeviceShake(
+    () => this.quake(),
+    () => this.drag.dragging || this.adventure.mode === 'home' || this.adventure.mode === 'map',
+  );
+
+  /** Shake the table: builds have to ride it out. */
+  quake(strength = this.adventure.quakeStrength ?? QUAKE.defaultStrength): void {
+    if (this.drag.dragging || this.physics.quaking || this.tiles.count === 0) return;
+    this.select(null);
+    this.beginChange();
+    this.physics.quake(strength, QUAKE.duration);
+    this.events.emit('quake', { position: this.camera.target.clone(), strength, duration: QUAKE.duration });
+    // The change is recorded once the shaking has stopped.
+    window.setTimeout(() => this.endChange(), (QUAKE.duration + QUAKE.calmAfter) * 1000);
   }
 
   clearAll(): void {
@@ -603,6 +630,12 @@ export class App {
     this.elapsed += dt;
     this.fps.update(dt);
     this.camera.update(dt);
+    // Quake: the camera rides the shaking table a little.
+    const qo = this.physics.quakeOffset;
+    if (qo.x || qo.y) {
+      this.stage.camera.position.x += qo.x * QUAKE.cameraShake;
+      this.stage.camera.position.z += qo.y * QUAKE.cameraShake;
+    }
     this.drag.update();
     this.tiles.update(dt, alpha);
     this.ghost.update(dt);
