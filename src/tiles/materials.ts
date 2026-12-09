@@ -107,6 +107,28 @@ export class TileMaterialLibrary {
   private rimTarget = 0.35;
 
   /** Quality fallback: without normal-mapped gloss and edge glow tiles are cheaper to draw. */
+  /** Colour-blind help: one symbol per colour, drawn on both faces of every tile. */
+  private readonly symbolMats = new Map<ColorId, THREE.MeshBasicMaterial>();
+  readonly symbolGeometry = new THREE.PlaneGeometry(SYMBOL_SIZE, SYMBOL_SIZE);
+  private symbolsOn = false;
+
+  symbol(color: ColorId): THREE.MeshBasicMaterial {
+    let m = this.symbolMats.get(color);
+    if (!m) {
+      const tex = new THREE.CanvasTexture(drawSymbol(color));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false });
+      m.visible = this.symbolsOn;
+      this.symbolMats.set(color, m);
+    }
+    return m;
+  }
+
+  setSymbols(on: boolean): void {
+    this.symbolsOn = on;
+    for (const m of this.symbolMats.values()) m.visible = on;
+  }
+
   setFancy(on: boolean): void {
     if (this.fancy === on) return;
     this.fancy = on;
@@ -205,4 +227,68 @@ export class TileMaterialLibrary {
       t.thickMap.needsUpdate = true;
     }
   }
+}
+
+export const SYMBOL_SIZE = 0.38;
+
+/** White symbol with a dark edge, so it reads on every colour and on a bright table. */
+function drawSymbol(color: ColorId): HTMLCanvasElement {
+  const n = 128;
+  const c = document.createElement('canvas');
+  c.width = n;
+  c.height = n;
+  const g = c.getContext('2d');
+  if (!g) return c;
+  g.translate(n / 2, n / 2);
+  g.beginPath();
+  const r = n * 0.36;
+  const star = (points: number, inner: number): void => {
+    for (let i = 0; i < points * 2; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / points;
+      const rr = i % 2 ? r * inner : r;
+      g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    }
+    g.closePath();
+  };
+  switch (color) {
+    case 'red':
+      g.arc(0, 0, r * 0.8, 0, Math.PI * 2);
+      break;
+    case 'orange':
+      star(5, 0.45);
+      break;
+    case 'yellow':
+      g.moveTo(0, -r);
+      g.lineTo(r, 0);
+      g.lineTo(0, r);
+      g.lineTo(-r, 0);
+      g.closePath();
+      break;
+    case 'green': {
+      const w = r * 0.36;
+      for (const [x, y] of [[-w, -r], [w, -r], [w, -w], [r, -w], [r, w], [w, w], [w, r], [-w, r], [-w, w], [-r, w], [-r, -w], [-w, -w]] as const) g.lineTo(x, y);
+      g.closePath();
+      break;
+    }
+    case 'blue':
+      g.rect(-r * 0.72, -r * 0.72, r * 1.44, r * 1.44);
+      break;
+    case 'purple':
+      g.moveTo(0, r * 0.85);
+      g.bezierCurveTo(-r * 1.4, -r * 0.1, -r * 0.6, -r * 1.1, 0, -r * 0.4);
+      g.bezierCurveTo(r * 0.6, -r * 1.1, r * 1.4, -r * 0.1, 0, r * 0.85);
+      break;
+    case 'clear':
+      g.arc(0, 0, r * 0.8, 0, Math.PI * 2);
+      g.moveTo(r * 0.4, 0);
+      g.arc(0, 0, r * 0.4, 0, Math.PI * 2, true);
+      break;
+  }
+  g.lineJoin = 'round';
+  g.lineWidth = n * 0.07;
+  g.strokeStyle = 'rgba(20, 24, 40, 0.85)';
+  g.stroke();
+  g.fillStyle = '#ffffff';
+  g.fill('evenodd');
+  return c;
 }

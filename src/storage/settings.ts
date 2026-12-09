@@ -8,9 +8,19 @@ export interface Settings {
   vibration: boolean;
   /** Shaking the device starts a quake (grown-ups turn this on). */
   shake: boolean;
+  /** Say a tile's colour and shape aloud when it is tapped or picked. */
+  speech: boolean;
+  /** Colour-blind help: a symbol on every tile, one per colour. */
+  symbols: boolean;
+  /** Clear all and settings need a long press. */
+  childLock: boolean;
+  /** Minutes before a gentle "time for a break" (0 = off). */
+  screenTime: number;
 }
 
 const KEY = 'tilly.settings';
+
+export const SCREEN_TIME_CHOICES = [0, 15, 30, 45, 60] as const;
 
 export const DEFAULT_SETTINGS: Settings = {
   sound: true,
@@ -18,20 +28,39 @@ export const DEFAULT_SETTINGS: Settings = {
   bedtime: false,
   vibration: true,
   shake: false,
+  speech: true,
+  symbols: false,
+  childLock: true,
+  screenTime: 0,
 };
+
+const bool = (v: unknown, d: boolean): boolean => (typeof v === 'boolean' ? v : d);
+
+/** Read saved settings, keeping only valid values. */
+export function parseSettings(raw: string | null): Settings {
+  if (!raw) return { ...DEFAULT_SETTINGS };
+  try {
+    const v = JSON.parse(raw) as Partial<Record<keyof Settings, unknown>>;
+    const d = DEFAULT_SETTINGS;
+    return {
+      sound: bool(v.sound, d.sound),
+      volume: typeof v.volume === 'number' && v.volume >= 0 && v.volume <= 1 ? v.volume : d.volume,
+      bedtime: bool(v.bedtime, d.bedtime),
+      vibration: bool(v.vibration, d.vibration),
+      shake: bool(v.shake, d.shake),
+      speech: bool(v.speech, d.speech),
+      symbols: bool(v.symbols, d.symbols),
+      childLock: bool(v.childLock, d.childLock),
+      screenTime: (SCREEN_TIME_CHOICES as readonly unknown[]).includes(v.screenTime) ? (v.screenTime as number) : d.screenTime,
+    };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
 
 export function loadSettings(): Settings {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
-    const v = JSON.parse(raw) as Partial<Settings>;
-    return {
-      sound: typeof v.sound === 'boolean' ? v.sound : DEFAULT_SETTINGS.sound,
-      volume: typeof v.volume === 'number' && v.volume >= 0 && v.volume <= 1 ? v.volume : DEFAULT_SETTINGS.volume,
-      bedtime: typeof v.bedtime === 'boolean' ? v.bedtime : DEFAULT_SETTINGS.bedtime,
-      vibration: typeof v.vibration === 'boolean' ? v.vibration : DEFAULT_SETTINGS.vibration,
-      shake: typeof v.shake === 'boolean' ? v.shake : DEFAULT_SETTINGS.shake,
-    };
+    return parseSettings(localStorage.getItem(KEY));
   } catch {
     return { ...DEFAULT_SETTINGS };
   }

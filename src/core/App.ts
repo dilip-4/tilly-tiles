@@ -4,7 +4,11 @@ import { SunHandle } from '../interaction/SunHandle';
 import { AudioEngine } from '../audio/AudioEngine';
 import { Haptics, SoundDirector } from '../audio/SoundDirector';
 import { DeviceShake, deviceShakeSupported } from '../interaction/DeviceShake';
-import { SoundPanel } from '../ui/SoundPanel';
+import { t as tr } from '../text';
+import { SettingsScreen } from '../ui/SettingsScreen';
+import { BreakTimer, Speech } from '../audio/Speech';
+import { Gallery } from '../ui/Gallery';
+import { Tutorial, tutorialSeen } from '../ui/Tutorial';
 import { Effects } from './effects';
 import { closedShapeName } from '../snap/closedShape';
 import { COLOR_BY_ID, PALETTE } from '../tiles/palette';
@@ -88,7 +92,16 @@ export class App {
   private readonly sound: SoundDirector;
   private readonly effects: Effects;
   private settings: Settings = loadSettings();
-  private soundPanel!: SoundPanel;
+  private settingsScreen!: SettingsScreen;
+  private readonly speech = new Speech();
+  private readonly breakTimer = new BreakTimer();
+  private tutorial!: Tutorial;
+  private tutorialChecked = false;
+  private gallery!: Gallery;
+  private readonly counter: HTMLDivElement;
+  private shownCount = -1;
+  private cameraMark = new THREE.Vector3();
+  private soundBar!: Toolbar;
   /** Closed shapes already cheered for (by sorted tile ids), so each gets one party. */
   private readonly celebrated = new Set<string>();
   private readonly focusBox = new THREE.Box3();
@@ -121,6 +134,10 @@ export class App {
     this.tiles = new TileManager(this.stage.scene, this.stage.scene.environment);
     this.tiles.lib.setAnisotropy(this.stage.qualityProfile.anisotropy);
     this.bin = new Bin(ui);
+    this.counter = document.createElement('div');
+    this.counter.className = 'tile-count';
+    this.counter.setAttribute('aria-live', 'polite');
+    ui.appendChild(this.counter);
     this.tray = new Tray(ui, (shape, color, e) => this.spawnFromTray(shape, color, e));
     this.actions = new TileActions(ui, (a) => this.onTileAction(a));
     this.snapper = new Snapper(() => this.tiles.all(), this.tiles.graph);
@@ -179,30 +196,63 @@ export class App {
       { id: 'redo', icon: ACTION_ICONS.redo, label: 'Redo', onPress: () => this.redo() },
       { id: 'crash', icon: ACTION_ICONS.crash, label: 'Crash!', onPress: () => this.crash() },
       { id: 'quake', icon: ACTION_ICONS.quake, label: 'Quake!', onPress: () => this.quake() },
+      { id: 'builds', icon: ACTION_ICONS.builds, label: 'My builds', onPress: () => this.gallery.open() },
     ]);
-    new HoldButton(this.historyBar.el, ACTION_ICONS.clear, 'Clear all (hold)', 1000, () => this.clearAll(), () =>
-      toast(this.ui, '✋ Hold to clear'),
-    );
-    const soundBar = new Toolbar(this.historyBar.el, 'inline', [
-      { id: 'sound', icon: this.settings.sound ? ACTION_ICONS.sound : ACTION_ICONS.muted, label: 'Sound', onPress: () => this.soundPanel.setOpen(!this.soundPanel.isOpen) },
+    new HoldButton(this.historyBar.el, ACTION_ICONS.clear, 'Clear all (hold)', 1000, () => this.clearAll(), () => {
+      // Without the child lock a tap is enough.
+      if (this.settings.childLock) toast(this.ui, tr('toast.holdClear'));
+      else this.clearAll();
+    });
+    this.soundBar = new Toolbar(this.historyBar.el, 'inline', [
+      { id: 'sound', icon: this.settings.sound ? ACTION_ICONS.sound : ACTION_ICONS.muted, label: 'Sound', onPress: () => this.changeSettings({ ...this.settings, sound: !this.settings.sound }) },
     ]);
-    this.soundPanel = new SoundPanel(
+    new HoldButton(this.views.el, ACTION_ICONS.gear, 'Grown-ups (hold)', 1200, () => this.openSettings(), () => {
+      if (this.settings.childLock) toast(this.ui, `⚙️ ${tr('settings.gate')}`);
+      else this.openSettings();
+    });
+    this.gallery = new Gallery({
       ui,
-      this.settings,
-      (s) => {
-        this.applySettings(s);
-        saveSettings(s);
-        const b = soundBar.el.querySelector<HTMLButtonElement>('[data-id="sound"]');
-        if (b) {
-          const badge = b.querySelector('.badge');
-          b.innerHTML = s.sound ? ACTION_ICONS.sound : ACTION_ICONS.muted;
-          if (badge) b.appendChild(badge);
-        }
+      snapshot: () => this.tiles.snapshot(),
+      thumbnail: () => this.thumbnail(),
+      load: (b) => {
+        // Saved builds open in free play.
+        if (this.adventure.mode !== 'free') this.adventure.openFree();
+        this.loadBuild(b);
       },
-      typeof navigator.vibrate === 'function',
-      deviceShakeSupported(),
-      (on) => this.deviceShake.enable(on),
-    );
+      photo: () => this.takePhoto(),
+      onSaved: () => this.audio.play('chime', { freq: 880, strength: 0.7 }),
+    });
+    this.tutorial = new Tutorial({
+      ui,
+      events: this.events,
+      trayPoint: () => {
+        const r = this.tray.el.querySelector('.piece:not([hidden])')?.getBoundingClientRect() ?? this.tray.el.getBoundingClientRect();
+        return [r.left + r.width / 2, r.top + r.height / 2];
+      },
+      tablePoint: () => {
+        const r = this.canvas.getBoundingClientRect();
+        return [r.left + r.width / 2, r.top + r.height * 0.55];
+      },
+      markCamera: () => this.cameraMark.copy(this.stage.camera.position).sub(this.camera.target),
+      cameraTurned: () => {
+        const now = this.stage.camera.position.clone().sub(this.camera.target);
+        return Math.abs(Math.atan2(now.x, now.z) - Math.atan2(this.cameraMark.x, this.cameraMark.z)) % (Math.PI * 2);
+      },
+    });
+    this.breakTimer.onDue = () => {
+      toast(this.ui, tr('toast.timeUp'), 6000);
+      this.audio.play('chime', { freq: 523.25, strength: 0.6 });
+    };
+    this.settingsScreen = new SettingsScreen(ui, this.settings, {
+      onChange: (s) => this.changeSettings(s),
+      quality: () => this.qualitySetting,
+      setQuality: (q) => this.setQuality(q),
+      setShake: (on) => this.deviceShake.enable(on),
+      replayTutorial: () => this.tutorial.start(),
+      resetStars: () => this.adventure.resetProgress(),
+      vibrationSupported: typeof navigator.vibrate === 'function',
+      shakeSupported: deviceShakeSupported(),
+    });
     if (this.settings.shake) {
       // iOS only allows it from a tap: try now, else on the first touch.
       void this.deviceShake.enable(true).then((ok) => {
@@ -272,7 +322,7 @@ export class App {
 
   private spawnFromTray(shape: ShapeId, color: ColorId, e: PointerEvent): void {
     if (!this.tiles.canAdd) {
-      toast(this.ui, `🧲 ${LIMITS.maxTiles} / ${LIMITS.maxTiles} — that's all the tiles!`);
+      toast(this.ui, tr('toast.allTiles', { x: LIMITS.maxTiles }));
       return;
     }
     if (this.input.claimed) return;
@@ -286,10 +336,85 @@ export class App {
     }
     this.drag.beginFromTray(t, e);
     this.events.emit('spawn', { tileId: t.id, position: t.targetPos.clone() });
+    this.speech.sayTile(color, shape);
+  }
+
+  /** A small picture of the table, for My builds. */
+  private thumbnail(): string {
+    this.select(null);
+    this.stage.render();
+    const src = this.stage.renderer.domElement;
+    const c = document.createElement('canvas');
+    const w = 240;
+    c.width = w;
+    c.height = Math.round((w * 3) / 4);
+    const g = c.getContext('2d');
+    if (!g) return '';
+    // Centre-crop to 4:3.
+    const sw = Math.min(src.width, (src.height * 4) / 3);
+    const sh = (sw * 3) / 4;
+    g.fillStyle = '#f4f6f8';
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.72);
+  }
+
+  /** Save a picture of the build: the share sheet where there is one, else a download. */
+  private async takePhoto(): Promise<void> {
+    this.select(null);
+    this.stage.render();
+    // Camera flash.
+    const flash = document.createElement('div');
+    flash.className = 'photo-flash';
+    this.ui.appendChild(flash);
+    window.setTimeout(() => flash.remove(), 600);
+    const blob = await new Promise<Blob | null>((res) => {
+      this.stage.render();
+      this.stage.renderer.domElement.toBlob(res, 'image/png');
+    });
+    if (!blob) return;
+    this.audio.play('pop', {});
+    const name = `tilly-tiles-${new Date().toISOString().slice(0, 10)}.png`;
+    const file = new File([blob], name, { type: 'image/png' });
+    try {
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file] });
+        return;
+      }
+    } catch {
+      /* cancelled: fall back to saving */
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast(this.ui, tr('toast.photo'));
+  }
+
+  private openSettings(): void {
+    this.select(null);
+    this.settingsScreen.open(this.settings);
+  }
+
+  /** A setting changed (settings screen or the sound button). */
+  private changeSettings(s: Settings): void {
+    this.applySettings(s);
+    saveSettings(s);
+    const b = this.soundBar.el.querySelector<HTMLButtonElement>('[data-id="sound"]');
+    if (b) {
+      const badge = b.querySelector('.badge');
+      b.innerHTML = s.sound ? ACTION_ICONS.sound : ACTION_ICONS.muted;
+      if (badge) b.appendChild(badge);
+    }
   }
 
   private applySettings(s: Settings): void {
     this.settings = s;
+    this.tiles.lib.setSymbols(s.symbols);
+    this.ui.classList.toggle('symbols', s.symbols);
+    this.speech.enabled = s.speech;
+    this.breakTimer.set(s.screenTime);
     this.audio.configure(s.sound, s.volume, s.bedtime);
     this.haptics.enabled = s.vibration;
   }
@@ -457,6 +582,7 @@ export class App {
 
   private select(t: Tile | null): void {
     if (this.selected && this.selected !== t) this.selected.setSelected(false);
+    if (t && t !== this.selected) this.speech.sayTile(t.color, t.shape);
     this.selected = t;
     t?.setSelected(true);
     if (!t) this.actions.hide();
@@ -596,12 +722,16 @@ export class App {
     const on = !this.sunHandle.isShown;
     this.sunHandle.setShown(on);
     this.views.setPressed('sun', on);
-    if (on) toast(this.ui, '☀ Drag the sun!');
+    if (on) toast(this.ui, tr('toast.sun'));
   }
 
   private cycleQuality(): void {
     const i = QUALITY_CYCLE.indexOf(this.qualitySetting);
-    this.qualitySetting = QUALITY_CYCLE[(i + 1) % QUALITY_CYCLE.length] ?? 'auto';
+    this.setQuality(QUALITY_CYCLE[(i + 1) % QUALITY_CYCLE.length] ?? 'auto');
+  }
+
+  private setQuality(q: QualitySetting): void {
+    this.qualitySetting = q;
     saveQualitySetting(this.qualitySetting);
     this.views.setBadge('quality', BADGE[this.qualitySetting]);
     this.applyQuality();
@@ -642,6 +772,17 @@ export class App {
     this.sunHandle.update(dt);
     this.effects.update(dt);
     this.adventure.update(dt);
+    this.tutorial.update();
+    if (!this.tutorial.active && !this.tutorialChecked && (this.adventure.mode === 'free' || this.adventure.mode === 'stage')) {
+      this.tutorialChecked = true;
+      if (!tutorialSeen()) this.tutorial.start();
+    }
+    if (!document.hidden) this.breakTimer.update(dt);
+    if (this.tiles.count !== this.shownCount) {
+      this.shownCount = this.tiles.count;
+      this.counter.textContent = `🧲 ${this.shownCount}`;
+      this.counter.hidden = this.shownCount === 0;
+    }
     this.sound.update(dt, this.stage.camera);
     this.updateActionsPosition();
     this.stage.render();

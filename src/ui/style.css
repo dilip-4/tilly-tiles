@@ -245,34 +245,15 @@ html, body {
 }
 .toast.visible { opacity: 1; transform: translate(-50%, 0); }
 
-/* Sound pop-over (under the top-left buttons). */
-.sound-panel {
-  position: absolute;
-  top: calc(80px + var(--safe-top));
-  left: calc(12px + var(--safe-left));
-  min-width: 250px;
-  padding: 10px 14px;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 8px 28px rgba(40, 40, 60, 0.18);
-  color: var(--ui-fg);
-  font-size: 17px;
-  pointer-events: auto;
-  opacity: 0;
-  transform: translateY(-8px) scale(0.97);
-  visibility: hidden;
-  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s;
-}
-.sound-panel.open { opacity: 1; transform: none; visibility: visible; }
-.sp-row {
+.set-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
   min-height: 48px;
 }
-.sp-row[hidden] { display: none; }
-.sp-row input[type='checkbox'] {
+.set-row[hidden] { display: none; }
+.set-row input[type='checkbox'] {
   appearance: none;
   width: 52px;
   height: 30px;
@@ -283,7 +264,7 @@ html, body {
   transition: background 0.15s;
   flex: none;
 }
-.sp-row input[type='checkbox']::after {
+.set-row input[type='checkbox']::after {
   content: '';
   position: absolute;
   top: 3px;
@@ -295,10 +276,9 @@ html, body {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
   transition: transform 0.15s;
 }
-.sp-row input[type='checkbox']:checked { background: var(--ui-accent); }
-.sp-row input[type='checkbox']:checked::after { transform: translateX(22px); }
-.sp-vol input[type='range'] { width: 130px; accent-color: var(--ui-accent); }
-.sp-vol input:disabled { opacity: 0.4; }
+.set-row input[type='checkbox']:checked { background: var(--ui-accent); }
+.set-row input[type='checkbox']:checked::after { transform: translateX(22px); }
+.set-row input[type='range'] { width: 150px; accent-color: var(--ui-accent); }
 
 /* Celebration banner. */
 .cheer {
@@ -333,7 +313,6 @@ html, body {
 #ui.screen-open .tray,
 #ui.screen-open .bin,
 #ui.screen-open .tile-actions,
-#ui.screen-open .sound-panel { visibility: hidden; }
 
 .screen {
   position: absolute;
@@ -573,6 +552,178 @@ html, body {
 }
 @media (prefers-reduced-motion: reduce) { .quake-btn.ready { animation: none; } }
 
-.sp-grownup span small { display: block; font-size: 11px; opacity: 0.6; font-weight: 500; }
-.sp-grownup.holding { background: linear-gradient(90deg, #ffe1d6 0 100%) no-repeat; animation: hold-fill 1.2s linear forwards; background-size: 0 100%; border-radius: 10px; }
-@keyframes hold-fill { to { background-size: 100% 100%; } }
+
+/* Grown-ups' settings and My builds: a sheet over a soft blur. */
+.settings-screen,
+.gallery-screen {
+  align-items: center;
+  justify-content: center;
+  z-index: 20;
+  background: rgba(233, 236, 240, 0.72);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.settings-sheet,
+.gallery-sheet {
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(100dvh - 40px - var(--safe-top) - var(--safe-bottom));
+  overflow-y: auto;
+  padding: 16px 20px 18px;
+  border-radius: 28px;
+  background: #fff;
+  box-shadow: 0 18px 50px rgba(40, 50, 80, 0.25);
+  font-size: 17px;
+}
+.settings-head,
+.gallery-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.settings-head h2,
+.gallery-head h2 { flex: 1; margin: 0; font-size: 22px; }
+.settings-done {
+  border: 0;
+  border-radius: 16px;
+  padding: 10px 18px;
+  background: var(--ui-accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.set-row + .set-row { border-top: 1px solid #f0ece6; }
+.seg { display: flex; gap: 4px; padding: 3px; border-radius: 14px; background: #f1f1f4; flex-wrap: wrap; justify-content: flex-end; }
+.seg button {
+  border: 0;
+  border-radius: 11px;
+  padding: 7px 11px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+.seg button.on { background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); font-weight: 700; }
+.settings-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.settings-action {
+  flex: 1 1 200px;
+  border: 0;
+  border-radius: 16px;
+  padding: 12px 14px;
+  background: #f3f0ff;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+}
+.settings-action.danger { background: #fff0ee; }
+.settings-action.holding::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 80, 60, 0.25);
+  transform-origin: left;
+  animation: hold-fill 1.2s linear forwards;
+}
+@keyframes hold-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.settings-privacy { margin: 14px 0 0; font-size: 14px; opacity: 0.7; }
+
+.gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; }
+.gallery-card { position: relative; }
+.gallery-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 3px solid #fff;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 3px 10px rgba(40, 50, 80, 0.18);
+  cursor: pointer;
+  background: #f4f6f8;
+}
+.gallery-open img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.gallery-del {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.gallery-del svg { width: 20px; height: 20px; }
+.gallery-del.armed { background: #ff4d4d; color: #fff; animation: wiggle 0.5s ease-in-out infinite; }
+.gallery-empty { grid-column: 1 / -1; text-align: center; padding: 26px 8px; opacity: 0.75; }
+.gallery-count { text-align: right; margin: 10px 0 0; font-size: 14px; opacity: 0.6; }
+
+/* How many tiles are on the table. */
+.tile-count {
+  position: absolute;
+  left: calc(12px + var(--safe-left));
+  bottom: calc(18px + var(--safe-bottom));
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: var(--ui-bg);
+  box-shadow: 0 2px 10px rgba(40, 40, 60, 0.12);
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--ui-fg);
+  pointer-events: none;
+}
+.tile-count[hidden] { display: none; }
+#ui.screen-open .tile-count { display: none; }
+
+.photo-flash { position: absolute; inset: 0; background: #fff; pointer-events: none; animation: photo-flash 0.5s ease-out forwards; z-index: 40; }
+@keyframes photo-flash { from { opacity: 0.9; } to { opacity: 0; } }
+
+/* First-time how-to. */
+.tutorial { position: absolute; inset: 0; display: none; pointer-events: none; z-index: 15; }
+.tutorial.open { display: block; }
+.tut-hand {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: -6px 0 0 -18px;
+  font-size: 52px;
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.25));
+  will-change: transform;
+}
+.tutorial.finished .tut-hand { display: none; }
+.tut-bubble {
+  position: absolute;
+  left: 50%;
+  top: calc(96px + var(--safe-top));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 24px);
+  padding: 12px 14px 12px 20px;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: 0 8px 26px rgba(40, 50, 80, 0.2);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--ui-fg);
+  pointer-events: auto;
+}
+.tutorial.pop .tut-bubble { animation: tut-pop 0.35s ease-out; }
+@keyframes tut-pop { from { transform: translateX(-50%) scale(0.85); opacity: 0; } }
+.tut-skip { border: 0; border-radius: 14px; padding: 8px 12px; background: #f1f1f4; font: inherit; font-size: 15px; font-weight: 600; color: inherit; cursor: pointer; }
+.tutorial.finished .tut-skip { display: none; }
+@media (prefers-reduced-motion: reduce) { .tut-hand { display: none; } }
+.set-row { flex-wrap: wrap; padding: 4px 0; }
+.set-row .seg { margin-left: auto; }
+
+/* Colour-blind help: the tray dots carry the same symbols as the tiles. */
+#ui.symbols .color-dot { display: grid; place-items: center; color: #fff; font-size: 15px; line-height: 1; text-shadow: 0 0 2px rgba(20, 24, 40, 0.9), 0 0 2px rgba(20, 24, 40, 0.9); }
+#ui.symbols .color-dot[data-color='red']::after { content: '●'; }
+#ui.symbols .color-dot[data-color='orange']::after { content: '★'; }
+#ui.symbols .color-dot[data-color='yellow']::after { content: '◆'; }
+#ui.symbols .color-dot[data-color='green']::after { content: '✚'; }
+#ui.symbols .color-dot[data-color='blue']::after { content: '■'; }
+#ui.symbols .color-dot[data-color='purple']::after { content: '♥'; }
+#ui.symbols .color-dot[data-color='clear']::after { content: '◎'; }

@@ -39,6 +39,7 @@ export class Tray {
       b.className = 'color-dot';
       b.style.setProperty('--dot', c.hex);
       b.setAttribute('aria-label', c.id);
+      b.dataset.color = c.id;
       b.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
         this.setColor(c.id);

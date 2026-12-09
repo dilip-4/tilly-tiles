@@ -9,6 +9,7 @@ import type { ShapeId } from '../tiles/shapes';
 import type { Tile } from '../tiles/Tile';
 import type { BuildSnapshot, TileManager } from '../tiles/TileManager';
 import { toast } from '../ui/toast';
+import { t, targetName } from '../text';
 import { ADVENTURE_ICONS } from '../ui/icons';
 import { loadProgress, recordStars, saveProgress, stageUnlocked, starsFor, totalStars, worldUnlocked, type Progress } from './progress';
 import { StageRunner } from './StageRunner';
@@ -166,10 +167,10 @@ export class Adventure {
       .join('');
     const choices = el('div', 'home-choices');
     choices.append(
-      button('home-card adventure', `<span class="big">🗺️</span><span class="name">Adventure</span><span class="home-stars"></span>`, 'Adventure', () =>
+      button('home-card adventure', `<span class="big">🗺️</span><span class="name">${t('home.adventure')}</span><span class="home-stars"></span>`, t('home.adventure'), () =>
         this.openMap(),
       ),
-      button('home-card free', `<span class="big">🧱</span><span class="name">Free play</span>`, 'Free play', () => this.openFree()),
+      button('home-card free', `<span class="big">🧱</span><span class="name">${t('home.free')}</span>`, t('home.free'), () => this.openFree()),
     );
     s.append(title, choices);
     this.host.ui.appendChild(s);
@@ -213,6 +214,14 @@ export class Adventure {
   back(): void {
     if (this.mode === 'stage') this.openMap();
     else this.openHome();
+  }
+
+  /** Grown-ups: start the adventure over. */
+  resetProgress(): void {
+    this.progress = {};
+    saveProgress(this.progress);
+    this.refreshHomeStars();
+    if (this.mode === 'map') this.renderMap();
   }
 
   private renderMap(): void {
@@ -332,17 +341,17 @@ export class Adventure {
       toast(this.host.ui, `👉 <span style="color:${COLOR_BY_ID[next.slot.color].hex}">●</span>`);
     } else if (g.kind === 'fold') {
       this.host.flashTiles(r.openTiles());
-      toast(this.host.ui, '👆 Lift the sides up!');
+      toast(this.host.ui, t('hint.fold'));
     } else if (g.kind === 'shape') {
       r.showNet();
-      toast(this.host.ui, '🧩 Lay them out like this, then fold!', 3200);
+      toast(this.host.ui, t('hint.shape'), 3200);
     } else if (g.kind === 'quake') {
       if (g.net) r.showNet();
       else this.host.flashPiece('square');
-      toast(this.host.ui, g.net ? '🧩 Build this shape, then press 🌋!' : '🧱 Make it wide at the bottom, then press 🌋!', 3400);
+      toast(this.host.ui, t(g.net ? 'hint.quakeShape' : 'hint.quakeTower'), 3400);
     } else {
       this.host.flashPiece('square');
-      toast(this.host.ui, '🧱 Stand tiles up and stack them!', 3200);
+      toast(this.host.ui, t('hint.tower'), 3200);
     }
   }
 
@@ -390,7 +399,7 @@ export class Adventure {
       if (!f) return false;
       return stageUnlocked(this.progress, WORLDS.indexOf(f.world), f.index);
     })();
-    const words = ['', 'Well done!', 'Great job!', 'Amazing!'];
+    const words = ['', t('finish.1'), t('finish.2'), t('finish.3')];
     this.card.innerHTML = '';
     const box = el('div', 'finish-card');
     const starRow = el('div', 'finish-stars');
@@ -412,7 +421,7 @@ export class Adventure {
     if (next && nextOpen) buttons.appendChild(button('tool-btn primary', ADVENTURE_ICONS.next, 'Next stage', () => this.startStage(next)));
     box.append(el('div', 'finish-emoji', stage.emoji), el('div', 'finish-title', words[stars] ?? ''), starRow, why, buttons);
     if (!bonus) box.appendChild(el('div', 'finish-tip', bonusTip(stage)));
-    else if (hintUsed) box.appendChild(el('div', 'finish-tip', '🧠 Try it without a hint for another ★'));
+    else if (hintUsed) box.appendChild(el('div', 'finish-tip', t('tip.hint')));
     this.card.appendChild(box);
     this.card.classList.add('open');
     for (let i = 0; i < stars; i++) {
@@ -461,7 +470,7 @@ export class Adventure {
       const joins = this.quakeCheck.joins;
       this.quakeCheck = null;
       if (s.ready) this.finish(this.host.tiles.graph.size >= joins);
-      else toast(this.host.ui, '💥 Oh no, it fell! Build it stronger and try again!', 3400);
+      else toast(this.host.ui, t('quake.fell'), 3400);
       return;
     }
     const s = r.evaluate(step, this.host.isDragging());
@@ -469,7 +478,7 @@ export class Adventure {
       const was = this.quakeBtn.classList.contains('ready');
       this.quakeBtn.classList.toggle('ready', s.ready);
       if (s.ready && !was) {
-        toast(this.host.ui, '🌋 Ready? Press the volcano!', 2600);
+        toast(this.host.ui, t('quake.ready'), 2600);
         this.sinceProgress = 0;
       }
     }
@@ -506,15 +515,15 @@ function goalText(stage: StageDef): string {
   const g = stage.goal;
   switch (g.kind) {
     case 'pattern':
-      return 'Fill in the shapes!';
+      return t('goal.pattern');
     case 'fold':
-      return `Fold it into a ${g.target}!`;
+      return t('goal.fold', { x: targetName(g.target) });
     case 'shape':
-      return `Build a ${g.target}!`;
+      return t('goal.shape', { x: targetName(g.target) });
     case 'tower':
-      return 'Build up to the star!';
+      return t('goal.tower');
     case 'quake':
-      return g.shape ? `Build a ${g.shape} that survives the quake!` : 'Build up to the star, then quake it!';
+      return g.shape ? t('goal.quakeShape', { x: targetName(g.shape) }) : t('goal.quakeTower');
   }
 }
 
@@ -535,18 +544,7 @@ function bonusEmoji(stage: StageDef): string {
 
 /** One short line on how to get the last star (read aloud by a grown-up). */
 function bonusTip(stage: StageDef): string {
-  switch (stage.goal.kind) {
-    case 'pattern':
-      return '🎨 Match the colours for another ★';
-    case 'fold':
-      return '🤲 Fold without anything popping off for another ★';
-    case 'shape':
-      return '🌈 Use lots of colours for another ★';
-    case 'tower':
-      return '🌟 Reach the higher star for another ★';
-    case 'quake':
-      return '🧲 Join more edges so nothing pops off for another ★';
-  }
+  return t(`tip.${stage.goal.kind}`);
 }
 
 function loadFree(): BuildSnapshot | null {

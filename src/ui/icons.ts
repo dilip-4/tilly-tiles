@@ -34,5 +34,9 @@ export const ACTION_ICONS = {
   quake: svg('<path d="M2 16c2-3 3 3 5 0s3 3 5 0 3 3 5 0 3 3 5 0"/><path d="M8 11.5 12 4l4 7.5"/><path d="M10 8h4"/>'),
   crash: svg('<path d="M12 2.5l1.8 5.2 5.2-2.3-2.4 5 4.9 1.9-5 1.7 2.1 5.1-5.1-2.2L12 22l-1.6-5.1-5.2 2.2 2.2-5.1L2.5 12l5-1.8-2.3-5 5.2 2.3z"/>'),
   clear: svg('<path d="M3 21h18"/><path d="m14.5 4.5 5 5-8 8H6.5v-5z"/><path d="m11 8 5 5"/>'),
+  gear: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>'),
+  photo: svg('<path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'),
+  save: svg('<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4"/><rect x="8" y="13" width="8" height="5" rx="1"/>'),
+  builds: svg('<rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1.5"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="1.5"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="1.5"/><path d="M16.75 14v6M13.75 17h6"/>'),
   trash: svg('<path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>'),
 } as const;

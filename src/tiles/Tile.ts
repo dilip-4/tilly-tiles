@@ -50,6 +50,16 @@ export class Tile {
     this.outline.visible = false;
     this.outline.raycast = () => {}; // never pickable
     this.object.add(tint, gloss, rivets, this.outline);
+    // Colour symbols, one on each face (hidden unless switched on).
+    const symMat = lib.symbol(color);
+    for (const side of [1, -1]) {
+      const sym = new THREE.Mesh(lib.symbolGeometry, symMat);
+      sym.position.z = side * (TILE_THICKNESS / 2 + 0.004);
+      if (side < 0) sym.rotation.y = Math.PI;
+      sym.renderOrder = 4;
+      sym.raycast = () => {};
+      this.object.add(sym);
+    }
     this.object.userData.tileId = id;
     this.object.scale.setScalar(0.6);
   }
