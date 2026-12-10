@@ -774,7 +774,14 @@ export class PhysicsWorld {
 
     const fallen: Tile[] = [];
     for (const b of this.bodies.values()) {
-      const p = b.body.translation();
+      let p = b.body.translation();
+      // Squeezed through the table top (a hard push into a tile on it): put it back on top.
+      if (p.y < PHYSICS.sunkY && p.y > -WORLD.tableThickness * 3 && Math.hypot(p.x, p.z) < WORLD.tableRadius - 0.5) {
+        b.body.setTranslation({ x: p.x, y: 0.3, z: p.z }, true);
+        b.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        b.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        p = b.body.translation();
+      }
       const r = b.body.rotation();
       b.tile.setPhysicsPose(p.x, p.y, p.z, r.x, r.y, r.z, r.w);
       if (p.y < PHYSICS.fallLimitY) fallen.push(b.tile);

@@ -8,6 +8,7 @@ import { FLAT, type TileManager } from '../tiles/TileManager';
 import type { Tile } from '../tiles/Tile';
 import { coversSlot, extent, fitPose, type Slot, type XZ } from './layout';
 import type { StageDef } from './stages';
+import { dist, onTable, pieceCorners, pieceNormal, type ModelPiece, type V3 } from './models';
 
 const AX_X = new THREE.Vector3(1, 0, 0);
 const AX_Y = new THREE.Vector3(0, 1, 0);
@@ -126,6 +127,98 @@ class SlotGhost {
   }
 }
 
+/** How close (units) a tile's corners must be to a model piece's to fill it (a little sag is fine). */
+const MODEL_TOLERANCE = 0.3;
+
+/** Pose of a tile that fills a model piece. */
+export function piecePose(p: ModelPiece): { pos: THREE.Vector3; quat: THREE.Quaternion } {
+  const u = new THREE.Vector3(...p.u);
+  const v = new THREE.Vector3(...p.v);
+  const n = new THREE.Vector3(...pieceNormal(p));
+  const quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(u, v, n));
+  return { pos: new THREE.Vector3(...p.pos), quat };
+}
+
+/** Every corner of the piece has a tile corner close by. */
+function matchesPiece(p: ModelPiece, corners: V3[], tol: number): boolean {
+  return pieceCorners(p).every((c) => corners.some((k) => dist(c, k) < tol));
+}
+
+/** Two pieces share a whole edge (so one can hold the other). */
+function sharesEdge(a: ModelPiece, b: ModelPiece): boolean {
+  const cb = pieceCorners(b);
+  return pieceCorners(a).filter((c) => cb.some((k) => dist(c, k) < 0.05)).length >= 2;
+}
+
+/** See-through tile of a 3D model: soft fill and a border, at the piece's exact pose. */
+class PieceGhost {
+  readonly group = new THREE.Group();
+  private readonly fill: THREE.MeshBasicMaterial;
+  private readonly border: THREE.MeshBasicMaterial;
+  private filled = 0;
+  private pulse = 0;
+
+  constructor(readonly piece: ModelPiece) {
+    const color = new THREE.Color(COLOR_BY_ID[piece.color].hex);
+    const pts = SHAPES[piece.shape].polygon;
+    const shape = (poly: Vec2[]): THREE.Shape => new THREE.Shape(poly.map((q) => new THREE.Vector2(q.x, q.y)));
+    const inner = offsetPolygon(pts, -0.05);
+    this.fill = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide });
+    this.border = new THREE.MeshBasicMaterial({
+      color: color.clone().multiplyScalar(0.7),
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ring = shape(offsetPolygon(pts, 0.02));
+    ring.holes.push(new THREE.Path(inner.map((q) => new THREE.Vector2(q.x, q.y)).reverse()));
+    for (const [geo, mat] of [
+      [new THREE.ShapeGeometry(shape(inner)), this.fill],
+      [new THREE.ShapeGeometry(ring), this.border],
+    ] as const) {
+      const m = new THREE.Mesh(geo, mat);
+      m.renderOrder = 2;
+      m.raycast = () => {};
+      this.group.add(m);
+    }
+    const pose = piecePose(piece);
+    this.group.position.copy(pose.pos);
+    this.group.quaternion.copy(pose.quat);
+    // Flat pieces sit just above the table so they don't flicker into it.
+    if (onTable(piece)) this.group.position.y = 0.006;
+  }
+
+  setFilled(on: boolean): void {
+    this.filled = on ? 1 : 0;
+  }
+
+  flash(): void {
+    this.pulse = STAGE_PLAY.hintPulseSec;
+  }
+
+  update(dt: number, time: number): void {
+    this.pulse = Math.max(0, this.pulse - dt);
+    const glow = this.pulse > 0 ? 0.5 + 0.5 * Math.sin(time * 9) : 0;
+    const wantFill = this.filled ? 0 : 0.28 + glow * 0.45;
+    const wantBorder = this.filled ? 0 : 0.95;
+    const k = Math.min(1, dt * 8);
+    this.fill.opacity += (wantFill - this.fill.opacity) * k;
+    this.border.opacity += (wantBorder - this.border.opacity) * k;
+    this.group.visible = this.border.opacity > 0.02;
+    const s = 1 + glow * 0.06;
+    this.group.scale.set(s, s, s);
+  }
+
+  dispose(): void {
+    this.group.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.geometry.dispose();
+    });
+    this.fill.dispose();
+    this.border.dispose();
+  }
+}
+
 function starSprite(emoji: string, size: number): THREE.Sprite {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
@@ -192,6 +285,7 @@ class HeightRing {
 export class StageRunner {
   readonly group = new THREE.Group();
   private ghosts: SlotGhost[] = [];
+  private pieceGhosts: PieceGhost[] = [];
   private hintGhosts: SlotGhost[] = [];
   private rings: HeightRing[] = [];
   private time = 0;
@@ -212,6 +306,9 @@ export class StageRunner {
     if (g.kind === 'pattern') {
       this.ghosts = g.slots.map((s) => new SlotGhost(s, 'goal'));
       for (const gh of this.ghosts) this.group.add(gh.group);
+    } else if (g.kind === 'model') {
+      this.pieceGhosts = g.pieces.map((p) => new PieceGhost(p));
+      for (const gh of this.pieceGhosts) this.group.add(gh.group);
     } else if (g.kind === 'tower') {
       this.rings = [new HeightRing(g.height, 1.7, '#ffb21c', '⭐'), new HeightRing(g.bonus, 1.35, '#9fb3c8', '🌟')];
       for (const r of this.rings) this.group.add(r.group);
@@ -222,12 +319,31 @@ export class StageRunner {
   }
 
   /** Where the camera should look for this stage. */
-  framing(): { radius: number; target: THREE.Vector3; phi: number } {
+  framing(): { radius: number; target: THREE.Vector3; phi: number; theta?: number } {
     const g = this.stage.goal;
     if (g.kind === 'tower') return { radius: 8 + g.bonus * 1.1, target: new THREE.Vector3(0, g.bonus * 0.45, 0), phi: Math.PI * 0.4 };
     if (g.kind === 'quake') {
       const h = g.height ?? 1;
       return { radius: 9 + h * 1.2, target: new THREE.Vector3(0, h * 0.4, 0), phi: Math.PI * 0.38 };
+    }
+    if (g.kind === 'model') {
+      const cs = g.pieces.flatMap(pieceCorners);
+      const lo = [0, 1, 2].map((i) => Math.min(...cs.map((c) => c[i] as number)));
+      const hi = [0, 1, 2].map((i) => Math.max(...cs.map((c) => c[i] as number)));
+      const size = Math.max((hi[0] ?? 0) - (lo[0] ?? 0), (hi[2] ?? 0) - (lo[2] ?? 0), (hi[1] ?? 0) * 1.5);
+      const mid = new THREE.Vector3(((lo[0] ?? 0) + (hi[0] ?? 0)) / 2, (hi[1] ?? 0) * 0.35, ((lo[2] ?? 0) + (hi[2] ?? 0)) / 2);
+      // Narrow portrait phones see less from side to side: step back a little more.
+      const aspect = typeof window === 'undefined' ? 1 : window.innerWidth / Math.max(1, window.innerHeight);
+      const narrow = aspect < 0.8 ? Math.min(1.4, Math.sqrt(0.8 / aspect)) : 1;
+      // A three-quarter view so the animal reads as 3D.
+      const theta = 0.6;
+      const radius = Math.min(20, Math.max(6.5, 4.5 + size * 1.6) * narrow);
+      if (narrow > 1) {
+        // The button column covers the right edge of a phone: aim a little to the right so the
+        // animal sits in the open space on the left.
+        mid.addScaledVector(new THREE.Vector3(Math.cos(theta), 0, -Math.sin(theta)), radius * 0.05);
+      }
+      return { radius, target: mid, phi: Math.PI * 0.3, theta };
     }
     const slots = g.kind === 'pattern' ? g.slots : g.kind === 'fold' ? g.start : g.net;
     const e = extent(slots);
@@ -249,7 +365,49 @@ export class StageRunner {
 
   get firstColor(): ColorId | null {
     const g = this.stage.goal;
+    if (g.kind === 'model') return g.pieces[0]?.color ?? null;
     return g.kind === 'pattern' ? (g.slots[0]?.color ?? null) : null;
+  }
+
+  /** Which model pieces are filled, by which tile. */
+  private pieceFills(): (Tile | null)[] {
+    const g = this.stage.goal;
+    if (g.kind !== 'model') return [];
+    const used = new Set<number>();
+    const all = this.tiles.all();
+    const cornersOf = new Map<number, V3[]>(all.map((t) => [t.id, corners3(t).map((c) => [c.x, c.y, c.z] as V3)]));
+    return g.pieces.map((p) => {
+      const t = all.find((c) => !used.has(c.id) && c.shape === p.shape && matchesPiece(p, cornersOf.get(c.id) ?? [], MODEL_TOLERANCE));
+      if (!t) return null;
+      used.add(t.id);
+      return t;
+    });
+  }
+
+  /**
+   * The empty model piece a tile of this shape should go to: one resting on the
+   * table or held by a filled neighbour first (so it can't fall), its own colour
+   * first, else the earliest in build order.
+   */
+  private nextPieceFor(shape: string | null, color: ColorId | null, filled: (Tile | null)[]): number {
+    const g = this.stage.goal;
+    if (g.kind !== 'model') return -1;
+    const open = g.pieces.map((p, i) => ({ p, i })).filter(({ p, i }) => !filled[i] && (shape === null || p.shape === shape));
+    const held = open.filter(({ p }) => onTable(p) || g.pieces.some((q, j) => filled[j] && sharesEdge(p, q)));
+    const pool = held.length ? held : open;
+    return (pool.find(({ p }) => p.color === color) ?? pool[0])?.i ?? -1;
+  }
+
+  nextEmptyPiece(): { index: number; piece: ModelPiece } | null {
+    const g = this.stage.goal;
+    if (g.kind !== 'model') return null;
+    const i = this.nextPieceFor(null, null, this.pieceFills());
+    const piece = g.pieces[i];
+    return piece ? { index: i, piece } : null;
+  }
+
+  flashPiece(index: number): void {
+    this.pieceGhosts[index]?.flash();
   }
 
   /** Which outlines are covered, by which tile. */
@@ -272,8 +430,30 @@ export class StageRunner {
    * tapped tray piece goes to the first empty outline of its shape, preferring
    * one of its colour.
    */
-  fitTarget(t: Tile, anywhere = false): { pos: THREE.Vector3; quat: THREE.Quaternion } | null {
+  fitTarget(t: Tile, anywhere = false): { pos: THREE.Vector3; quat: THREE.Quaternion; exact?: boolean } | null {
     const g = this.stage.goal;
+    if (g.kind === 'model') {
+      const filled = this.pieceFills();
+      if (filled.some((f) => f === t)) return null;
+      let i = -1;
+      if (anywhere) {
+        i = this.nextPieceFor(t.shape, t.color, filled);
+      } else {
+        // Dropped: the nearest empty piece of its shape, measured across the table.
+        let bestD = STAGE_PLAY.autoFitRadius * 1.25;
+        g.pieces.forEach((p, k) => {
+          if (filled[k] || p.shape !== t.shape) return;
+          const d = Math.hypot(p.pos[0] - t.targetPos.x, p.pos[2] - t.targetPos.z);
+          if (d < bestD) {
+            bestD = d;
+            i = k;
+          }
+        });
+      }
+      const p = g.pieces[i];
+      if (!p) return null;
+      return { ...piecePose(p), exact: !onTable(p) };
+    }
     if (g.kind !== 'pattern' || !lyingFlat(t)) return null;
     const filled = this.fills();
     if (filled.some((f) => f === t)) return null;
@@ -311,6 +491,14 @@ export class StageRunner {
       label = `${n} / ${g.slots.length}`;
       ok = n === g.slots.length;
       bonus = ok && f.every((t, i) => t?.color === g.slots[i]?.color);
+    } else if (g.kind === 'model') {
+      const f = this.pieceFills();
+      f.forEach((t, i) => this.pieceGhosts[i]?.setFilled(!!t));
+      const n = f.filter(Boolean).length;
+      progress = n / g.pieces.length;
+      label = `${n} / ${g.pieces.length}`;
+      ok = n === g.pieces.length;
+      bonus = ok && f.every((t, i) => t?.color === g.pieces[i]?.color);
     } else if (g.kind === 'fold' || g.kind === 'shape') {
       const best = this.bestBuild(g.target);
       progress = best.progress;
@@ -426,11 +614,13 @@ export class StageRunner {
     this.time += dt;
     for (const gh of this.ghosts) gh.update(dt, this.time, true);
     for (const gh of this.hintGhosts) gh.update(dt, this.time, false);
+    for (const gh of this.pieceGhosts) gh.update(dt, this.time);
     for (const r of this.rings) r.update(dt);
   }
 
   dispose(): void {
     for (const gh of [...this.ghosts, ...this.hintGhosts]) gh.dispose();
+    for (const gh of this.pieceGhosts) gh.dispose();
     for (const r of this.rings) r.dispose();
     this.group.removeFromParent();
   }

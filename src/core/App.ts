@@ -297,6 +297,7 @@ export class App {
       isDragging: () => this.drag.dragging,
       quake: () => this.quake(),
       connect: (t, silent) => this.drag.connectCoincident(t, 0.6, silent),
+      select: (t) => this.select(t),
       loadBuild: (s) => this.loadBuild(s),
       snapshot: () => this.tiles.snapshot(),
       setTray: (shapes, color) => {

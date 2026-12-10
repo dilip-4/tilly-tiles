@@ -3,7 +3,7 @@
 A 3D magnetic tiles playset for kids aged 3–10 that runs in the browser and installs like an app. You build with see-through coloured tiles that snap together like magnets, fold flat nets into 3D shapes, and shake it all with a quake.
 
 - **Free play:** build anything. Tiles snap edge to edge and fold on their hinges, and the physics is real, so weak towers fall.
-- **Adventure:** 32 stages in 6 worlds, each giving 1–3 stars. Fill in pictures, fold nets into shapes, build towers up to the star, make shapes from scratch, and build things that survive a quake. No lives, timers or fail screens.
+- **Adventure:** 38 stages in 7 worlds, each giving 1–3 stars. Fill in pictures, fold nets into shapes, build towers up to the star, make shapes from scratch, build 3D animals over see-through ghosts, and build things that survive a quake. No lives, timers or fail screens.
 - **Lighting:** colour mixing, coloured shadows, and Daylight, Evening lamp and Light table modes.
 - **Sound:** every sound is generated in the browser, plus vibration and a quiet bedtime mode. Tile names can be spoken aloud.
 - **My builds:** save builds with a picture, open them again, take a photo.
@@ -86,7 +86,7 @@ tests/                    unit tests (Vitest)
 - Physics runs at a fixed 60 steps a second, separate from drawing. On a slow device the world slows down slightly rather than the screen stuttering.
 - Graphics quality (Fast / Pretty / Auto) picks the shadow size, reflections, pixel ratio and plastic detail. Auto steps down when the frame rate drops.
 
-**Adventure stages** are plain data in [`src/stages/stages.ts`](src/stages/stages.ts). A stage has a goal: a picture to fill, a net to fold, a shape to build, a height to reach, or a build that must survive a quake. Tests check that every picture's outlines fit real tile positions and join edge to edge.
+**Adventure stages** are plain data in [`src/stages/stages.ts`](src/stages/stages.ts). A stage has a goal: a picture to fill, a net to fold, a shape to build, an animal model to cover piece by piece (built from helpers in [`src/stages/models.ts`](src/stages/models.ts)), a height to reach, or a build that must survive a quake. Tests check that every picture's outlines fit real tile positions and join edge to edge.
 
 ## Tech
 

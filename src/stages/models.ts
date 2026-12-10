@@ -1,0 +1,235 @@
+/**
+ * 3D models to build (Animal Builders): every piece is one tile at an exact
+ * pose, shown as a see-through ghost. Pure maths (no Three.js), unit-tested.
+ *
+ * World frame: x right, y up, z towards the player. A piece maps the tile's
+ * own frame onto the world: tile x → `u`, tile y → `v` (its face normal is
+ * u × v). Pieces are listed in build order, bottom first, so a tapped tray
+ * tile always lands somewhere it can be held.
+ */
+import { SHAPES, TILE_THICKNESS, type ShapeId } from '../tiles/shapes';
+import type { ColorId } from '../tiles/palette';
+
+export type V3 = [number, number, number];
+
+export interface ModelPiece {
+  shape: ShapeId;
+  color: ColorId;
+  /** Centre of the tile (its shape's centroid). */
+  pos: V3;
+  u: V3;
+  v: V3;
+}
+
+const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const mul = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
+const len = (a: V3): number => Math.hypot(a[0], a[1], a[2]);
+const norm = (a: V3): V3 => mul(a, 1 / len(a));
+export const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const dist = (a: V3, b: V3): number => len(sub(a, b));
+
+/** Height of a lying tile's middle: models sit on the table. */
+const Y0 = TILE_THICKNESS / 2;
+const H = Math.sqrt(3) / 2;
+const X: V3 = [1, 0, 0];
+const Y: V3 = [0, 1, 0];
+const Z: V3 = [0, 0, 1];
+
+/** The tile's corners in the world. */
+export function pieceCorners(p: ModelPiece): V3[] {
+  return SHAPES[p.shape].polygon.map((q) => add(p.pos, add(mul(p.u, q.x), mul(p.v, q.y))));
+}
+
+export function pieceNormal(p: ModelPiece): V3 {
+  return norm(cross(p.u, p.v));
+}
+
+/** Lying flat (on the table, or as a roof). */
+export function isFlatPiece(p: ModelPiece): boolean {
+  return Math.abs(pieceNormal(p)[1]) > 0.85;
+}
+
+/** Lying flat on the table itself: nothing has to hold it up. */
+export function onTable(p: ModelPiece): boolean {
+  return isFlatPiece(p) && p.pos[1] < 0.1;
+}
+
+// ---------- Building blocks ----------
+
+/** A tile lying flat, its own "up" turned `yaw` radians (0 = pointing away from the player). */
+export function flat(shape: ShapeId, color: ColorId, x: number, z: number, yaw = 0): ModelPiece {
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  return { shape, color, pos: [x, Y0, z], u: [c, 0, -s], v: [-s, 0, -c] };
+}
+
+/** A lying triangle with one corner at `tip` and the opposite edge facing away from it, `dir` = tip → edge. */
+function flatTriangleFrom(color: ColorId, tip: [number, number], dir: [number, number]): ModelPiece {
+  const d = norm([dir[0], 0, dir[1]]);
+  // The tip is the shape's apex: tile y points from the base edge towards the apex.
+  const v = mul(d, -1);
+  const u = cross(v, Y);
+  const pos = add([tip[0], Y0, tip[1]], mul(d, (2 * H) / 3));
+  return { shape: 'triangle', color, pos, u: norm(u), v };
+}
+
+/** A lying right triangle with its square corner at `c` and legs along `a` and `b` (unit, on the table). */
+function flatRight(color: ColorId, c: [number, number], a: [number, number], b: [number, number]): ModelPiece {
+  // Tile corners: (0,0) square corner, (1,0) along x, (0,1) along y, centred on the centroid (1/3, 1/3).
+  const u: V3 = [a[0], 0, a[1]];
+  const v: V3 = [b[0], 0, b[1]];
+  const pos: V3 = [c[0] + (a[0] + b[0]) / 3, Y0, c[1] + (a[1] + b[1]) / 3];
+  return { shape: 'rightTriangle', color, pos, u, v };
+}
+
+/** An upright or leaning equilateral triangle on the edge p→q, its apex at `apex`. */
+function triOnEdge(color: ColorId, p: V3, q: V3, apex: V3): ModelPiece {
+  const m = mul(add(p, q), 0.5);
+  const v = norm(sub(apex, m));
+  return { shape: 'triangle', color, pos: add(m, mul(v, H / 3)), u: norm(sub(q, p)), v };
+}
+
+/** A square or rectangle face given its centre and two in-plane directions (u = short side). */
+function face(shape: ShapeId, color: ColorId, pos: V3, u: V3, v: V3): ModelPiece {
+  return { shape, color, pos, u: norm(u), v: norm(v) };
+}
+
+/** A cube of side 1 standing on the table, centred at (x, z). Bottom, four walls, top. */
+export function cube(x: number, z: number, c: [ColorId, ColorId, ColorId, ColorId, ColorId, ColorId], skip: ('left' | 'right' | 'front' | 'back')[] = []): ModelPiece[] {
+  const y = Y0 + 0.5;
+  const walls: [string, ModelPiece][] = [
+    ['front', face('square', c[1], [x, y, z + 0.5], X, Y)],
+    ['right', face('square', c[2], [x + 0.5, y, z], Z, Y)],
+    ['back', face('square', c[3], [x, y, z - 0.5], X, Y)],
+    ['left', face('square', c[4], [x - 0.5, y, z], Z, Y)],
+  ];
+  return [
+    flat('square', c[0], x, z),
+    ...walls.filter(([k]) => !skip.includes(k as never)).map(([, p]) => p),
+    face('square', c[5], [x, Y0 + 1, z], X, mul(Z, -1)),
+  ];
+}
+
+/** A square pyramid (all edges 1) on the table at (x, z): base, then four leaning triangles. */
+export function squarePyramid(x: number, z: number, base: ColorId, sides: [ColorId, ColorId, ColorId, ColorId]): ModelPiece[] {
+  const apex: V3 = [x, Y0 + Math.SQRT1_2, z];
+  const c = (dx: number, dz: number): V3 => [x + dx, Y0, z + dz];
+  return [
+    flat('square', base, x, z),
+    triOnEdge(sides[0], c(-0.5, 0.5), c(0.5, 0.5), apex),
+    triOnEdge(sides[1], c(0.5, 0.5), c(0.5, -0.5), apex),
+    triOnEdge(sides[2], c(0.5, -0.5), c(-0.5, -0.5), apex),
+    triOnEdge(sides[3], c(-0.5, -0.5), c(-0.5, 0.5), apex),
+  ];
+}
+
+/** A triangular pyramid (all edges 1) on the table centred at (x, z), one edge facing the player. */
+export function tetra(x: number, z: number, c: [ColorId, ColorId, ColorId, ColorId]): ModelPiece[] {
+  // Base corners: front edge at z + r/2, back tip at z - r.
+  const r = 1 / Math.sqrt(3);
+  const a: V3 = [x - 0.5, Y0, z + r / 2];
+  const b: V3 = [x + 0.5, Y0, z + r / 2];
+  const t: V3 = [x, Y0, z - r];
+  const apex: V3 = [x, Y0 + Math.sqrt(2 / 3), z];
+  return [flatTriangleFrom(c[0], [x, z - r], [0, 1]), triOnEdge(c[1], a, b, apex), triOnEdge(c[2], b, t, apex), triOnEdge(c[3], t, a, apex)];
+}
+
+/** A tent (triangular prism, length 1 along x) on the table at (x, z): floor, two ends, two roofs. */
+export function prism(x: number, z: number, c: [ColorId, ColorId, ColorId, ColorId, ColorId]): ModelPiece[] {
+  const e = (dx: number): ModelPiece => triOnEdge(dx < 0 ? c[1] : c[2], [x + dx, Y0, z + 0.5], [x + dx, Y0, z - 0.5], [x + dx, Y0 + H, z]);
+  return [
+    flat('square', c[0], x, z),
+    e(-0.5),
+    e(0.5),
+    face('square', c[3], [x, Y0 + H / 2, z + 0.25], X, [0, H, -0.5]),
+    face('square', c[4], [x, Y0 + H / 2, z - 0.25], X, [0, H, 0.5]),
+  ];
+}
+
+/** A long box (2 × 1 × 1) along x on the table at (x, z): rectangle floor, sides and roof, square ends. */
+export function longBox(x: number, z: number, c: [ColorId, ColorId, ColorId, ColorId, ColorId, ColorId], skipEnd?: 'left' | 'right'): ModelPiece[] {
+  const y = Y0 + 0.5;
+  const out: ModelPiece[] = [
+    face('rectangle', c[0], [x, Y0, z], Z, X),
+    face('rectangle', c[1], [x, y, z + 0.5], Y, X),
+    face('rectangle', c[2], [x, y, z - 0.5], Y, X),
+  ];
+  if (skipEnd !== 'left') out.push(face('square', c[3], [x - 1, y, z], Z, Y));
+  if (skipEnd !== 'right') out.push(face('square', c[4], [x + 1, y, z], Z, Y));
+  out.push(face('rectangle', c[5], [x, Y0 + 1, z], Z, X));
+  return out;
+}
+
+// ---------- The animals ----------
+// Heads, feet and tails lie a small GAP away from the body: if they touched,
+// a body that settles a little could press on them and push them into the table.
+const GAP = 0.1;
+
+/** 🐢 Shell pyramid with a head in front and a little tail. */
+export function turtle(): ModelPiece[] {
+  return [
+    ...squarePyramid(0, 0, 'green', ['green', 'yellow', 'green', 'yellow']),
+    flat('square', 'yellow', 0, 1 + GAP),
+    flatTriangleFrom('green', [0, -0.5 - GAP], [0, -1]),
+  ];
+}
+
+/** 🐭 Triangle body with a pointy nose and a long tail. */
+export function mouse(): ModelPiece[] {
+  const r = 1 / Math.sqrt(3);
+  return [
+    ...tetra(0, 0, ['purple', 'purple', 'clear', 'purple']),
+    // Nose: points away from the front edge, towards the player.
+    flatTriangleFrom('red', [0, r / 2 + H + GAP], [0, -1]),
+    // Tail behind the back corner.
+    flatRight('orange', [0, -r - GAP], [0, -1], [1, 0]),
+  ];
+}
+
+/** 🐸 A cube with four flat feet at its corners. */
+export function frog(): ModelPiece[] {
+  return [
+    ...cube(0, 0, ['green', 'green', 'green', 'green', 'green', 'yellow']),
+    flatRight('yellow', [-0.5 - GAP, 0.5 + GAP], [-1, 0], [0, 1]),
+    flatRight('yellow', [0.5 + GAP, 0.5 + GAP], [1, 0], [0, 1]),
+    flatRight('yellow', [-0.5 - GAP, -0.5 - GAP], [-1, 0], [0, -1]),
+    flatRight('yellow', [0.5 + GAP, -0.5 - GAP], [1, 0], [0, -1]),
+  ];
+}
+
+/** 🐟 A tent-shaped body with a tail fin behind and two side fins. */
+export function fish(): ModelPiece[] {
+  return [
+    ...prism(0, 0, ['blue', 'blue', 'blue', 'orange', 'orange']),
+    // Tail: its tip touches the back of the body and it fans out behind.
+    flatTriangleFrom('orange', [-0.5 - GAP, 0], [-1, 0]),
+    flatRight('yellow', [-0.5, 0.5 + GAP], [1, 0], [0, 1]),
+    flatRight('yellow', [-0.5, -0.5 - GAP], [1, 0], [0, -1]),
+  ];
+}
+
+/** 🐶 A long body, a head with two floppy ears, and a wagging tail. */
+export function dog(): ModelPiece[] {
+  return [
+    ...longBox(0, 0, ['orange', 'orange', 'orange', 'orange', 'orange', 'yellow']),
+    flat('square', 'yellow', 1.5 + GAP, 0),
+    flatTriangleFrom('red', [1.5 + GAP, 0.5 + GAP], [0, 1]),
+    flatTriangleFrom('red', [1.5 + GAP, -0.5 - GAP], [0, -1]),
+    flatRight('yellow', [-1 - GAP, -0.5], [-1, 0], [0, 1]),
+  ];
+}
+
+/** 🐘 Big body, a head right next to it, a long trunk and two big ears. */
+export function elephant(): ModelPiece[] {
+  // The head is a whole cube of its own (two bodies can't share one wall), with a
+  // short neck gap so its back wall never rubs the body's front wall.
+  const hx = 1.25;
+  return [
+    ...longBox(-0.5, 0, ['clear', 'clear', 'clear', 'clear', 'clear', 'clear']),
+    ...cube(hx, 0, ['blue', 'blue', 'blue', 'blue', 'blue', 'blue']),
+    face('rectangle', 'purple', [hx + 1.5 + GAP, Y0, 0], Z, X),
+    flatTriangleFrom('purple', [hx, 0.5 + GAP], [0, 1]),
+    flatTriangleFrom('purple', [hx, -0.5 - GAP], [0, -1]),
+  ];
+}

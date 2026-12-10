@@ -5,6 +5,7 @@
 import type { LightModeId } from '../config';
 import type { ShapeId } from '../tiles/shapes';
 import { centered, hexCorners, rect, rt, sq, tri, type Slot } from './layout';
+import { dog, elephant, fish, frog, mouse, turtle, type ModelPiece } from './models';
 
 const H = Math.sqrt(3) / 2;
 
@@ -21,7 +22,9 @@ export type Goal =
    * Build it (tall enough and/or a closed shape), then press Quake: it has to
    * still be standing afterwards. Nothing coming apart = bonus star.
    */
-  | { kind: 'quake'; strength: number; height?: number; shape?: string; net?: Slot[] };
+  | { kind: 'quake'; strength: number; height?: number; shape?: string; net?: Slot[] }
+  /** Fill every see-through tile of a 3D model (an animal); matching colours = bonus star. */
+  | { kind: 'model'; pieces: ModelPiece[] };
 
 export interface StageDef {
   id: string;
@@ -223,6 +226,20 @@ export const WORLDS: WorldDef[] = [
       { id: 'make-3', title: 'Make a tent', emoji: '⛺', shapes: ['square', 'triangle'], goal: { kind: 'shape', target: 'tent', net: tentNet() } },
       { id: 'make-4', title: 'Make a big pyramid', emoji: '🗻', shapes: ['square', 'triangle'], goal: { kind: 'shape', target: 'pyramid', net: squarePyramidNet() } },
       { id: 'make-5', title: 'Make a box', emoji: '🎁', shapes: ['square', 'rectangle'], goal: { kind: 'shape', target: 'box', net: boxNet() } },
+    ],
+  },
+  {
+    id: 'animals',
+    name: 'Animal Builders',
+    emoji: '🐾',
+    color: '#2fb36a',
+    stages: [
+      { id: 'animal-1', title: 'Turtle', emoji: '🐢', shapes: ['square', 'triangle'], goal: { kind: 'model', pieces: turtle() } },
+      { id: 'animal-2', title: 'Mouse', emoji: '🐭', shapes: ['triangle', 'rightTriangle'], goal: { kind: 'model', pieces: mouse() } },
+      { id: 'animal-3', title: 'Frog', emoji: '🐸', shapes: ['square', 'rightTriangle'], goal: { kind: 'model', pieces: frog() } },
+      { id: 'animal-4', title: 'Fish', emoji: '🐟', shapes: ['square', 'triangle', 'rightTriangle'], goal: { kind: 'model', pieces: fish() } },
+      { id: 'animal-5', title: 'Dog', emoji: '🐶', goal: { kind: 'model', pieces: dog() } },
+      { id: 'animal-6', title: 'Elephant', emoji: '🐘', shapes: ['square', 'triangle', 'rectangle'], goal: { kind: 'model', pieces: elephant() } },
     ],
   },
   {

@@ -31,6 +31,8 @@ export interface AdventureHost {
   quake(): void;
   /** Join a tile to whatever lines up with it (silent = no snap sound/sparkle). */
   connect(t: Tile, silent: boolean): number;
+  /** Select a tile (shows its action buttons), or none. */
+  select(t: Tile | null): void;
   /** Replace the whole build, forget undo history and selection. */
   loadBuild(s: BuildSnapshot): void;
   snapshot(): BuildSnapshot;
@@ -323,7 +325,7 @@ export class Adventure {
     }
     for (const t of this.host.tiles.all()) this.host.connect(t, true);
     const f = r.framing();
-    this.host.look(0, f.phi, f.radius, f.target);
+    this.host.look(f.theta ?? 0, f.phi, f.radius, f.target);
     this.host.setTray(stage.shapes ?? null, r.firstColor);
     const want = stage.light ?? null;
     if (want && this.host.lightMode() !== want) {
@@ -376,6 +378,13 @@ export class Adventure {
     } else if (g.kind === 'shape') {
       r.showNet();
       toast(this.host.ui, t('hint.shape'), 3200);
+    } else if (g.kind === 'model') {
+      const next = r.nextEmptyPiece();
+      if (!next) return;
+      r.flashPiece(next.index);
+      this.host.setTrayColor(next.piece.color);
+      this.host.flashPiece(next.piece.shape);
+      toast(this.host.ui, t('hint.model'), 3000);
     } else if (g.kind === 'quake') {
       if (g.net) r.showNet();
       else this.host.flashPiece('square');
@@ -395,12 +404,19 @@ export class Adventure {
     const fit = r.fitTarget(t, tapped);
     if (!fit) return;
     this.host.tiles.graph.disconnectTile(t.id);
-    t.targetPos.set(fit.pos.x, t.targetPos.y, fit.pos.z);
-    t.targetQuat.copy(fit.quat);
-    this.host.tiles.settle(t);
+    if (fit.exact) {
+      // A wall or roof of a model: straight to its place, then joined to its neighbours.
+      this.host.tiles.teleport(t, fit.pos, fit.quat);
+    } else {
+      t.targetPos.set(fit.pos.x, t.targetPos.y, fit.pos.z);
+      t.targetQuat.copy(fit.quat);
+      this.host.tiles.settle(t);
+    }
     if (this.host.connect(t, false) === 0) {
       this.host.events.emit('snap', { tileId: t.id, joints: 1, strength: 0.6, position: t.targetPos.clone() });
     }
+    // It found its place: no action buttons popping up over the build.
+    this.host.select(null);
   }
 
   private finish(bonus: boolean): void {
@@ -416,8 +432,8 @@ export class Adventure {
     }
     const kind = r.stage.goal.kind;
     // 3D shapes already got their cheer when they closed.
-    if (kind === 'pattern' || kind === 'tower' || kind === 'quake') {
-      const center = new THREE.Vector3(0, kind === 'pattern' ? 0.5 : 1.5, 0);
+    if (kind === 'pattern' || kind === 'tower' || kind === 'quake' || kind === 'model') {
+      const center = new THREE.Vector3(0, kind === 'pattern' ? 0.5 : kind === 'model' ? 1 : 1.5, 0);
       this.host.effects.confetti(center, PALETTE.filter((c) => c.id !== 'clear').map((c) => new THREE.Color(c.hex)));
       this.host.events.emit('celebrate', { name: r.stage.title, tileIds: [], position: center });
     }
@@ -561,6 +577,8 @@ function goalText(stage: StageDef): string {
       return t('goal.tower');
     case 'quake':
       return g.shape ? t('goal.quakeShape', { x: targetName(g.shape) }) : t('goal.quakeTower');
+    case 'model':
+      return t('goal.model', { x: stage.title.toLowerCase() });
   }
 }
 
@@ -576,6 +594,8 @@ function bonusEmoji(stage: StageDef): string {
       return '🌟';
     case 'quake':
       return '🧲';
+    case 'model':
+      return '🎨';
   }
 }
 

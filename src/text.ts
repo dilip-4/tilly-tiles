@@ -17,12 +17,14 @@ const EN = {
   'goal.tower': 'Build up to the star!',
   'goal.quakeShape': 'Build a {x} that survives the quake!',
   'goal.quakeTower': 'Build up to the star, then quake it!',
+  'goal.model': 'Build the {x}!',
 
   'hint.fold': '👆 Lift the sides up!',
   'hint.shape': '🧩 Lay them out like this, then fold!',
   'hint.quakeShape': '🧩 Build this shape, then press 🌋!',
   'hint.quakeTower': '🧱 Make it wide at the bottom, then press 🌋!',
   'hint.tower': '🧱 Stand tiles up and stack them!',
+  'hint.model': '👆 Tap this tile below: it jumps into place!',
 
   'quake.fell': '💥 Oh no, it fell! Build it stronger and try again!',
   'quake.ready': '🌋 Ready? Press the volcano!',
@@ -32,6 +34,7 @@ const EN = {
   'tip.shape': '🌈 Use lots of colours for another ★',
   'tip.tower': '🌟 Reach the higher star for another ★',
   'tip.quake': '🧲 Join more edges so nothing pops off for another ★',
+  'tip.model': '🎨 Match the colours for another ★',
   'tip.hint': '🧠 Try it without a hint for another ★',
 
   'finish.1': 'Well done!',

@@ -142,6 +142,8 @@ export const PHYSICS = {
   crashAttractPause: 2,
   /** Tiles that fall off the table and below this height are removed. */
   fallLimitY: -8,
+  /** A tile centre this far below the table top has been squeezed into it and is lifted back out. */
+  sunkY: -0.25,
 } as const;
 
 /** The play surface: plain white so attention stays on the tiles. */
