@@ -158,6 +158,15 @@ export class PhysicsWorld {
     return this.bodies.size;
   }
 
+  /** How long the last physics step took (smoothed, ms), for the debug panel. */
+  stepMs = 0;
+
+  get sleepingCount(): number {
+    let n = 0;
+    for (const b of this.bodies.values()) if (b.body.isSleeping()) n++;
+    return n;
+  }
+
   get hingeCount(): number {
     return this.hinges.size;
   }
@@ -744,6 +753,12 @@ export class PhysicsWorld {
   }
 
   step(): void {
+    const t0 = performance.now();
+    this.stepInner();
+    this.stepMs += (performance.now() - t0 - this.stepMs) * 0.1;
+  }
+
+  private stepInner(): void {
     this.syncHinges();
     for (let i = 0; i < PHYSICS.substeps; i++) {
       this.moveTable(this.subDt);

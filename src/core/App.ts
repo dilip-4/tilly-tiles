@@ -8,6 +8,7 @@ import { t as tr } from '../text';
 import { SettingsScreen } from '../ui/SettingsScreen';
 import { BreakTimer, Speech } from '../audio/Speech';
 import { Gallery } from '../ui/Gallery';
+import { DebugPanel } from '../ui/DebugPanel';
 import { Tutorial, tutorialSeen } from '../ui/Tutorial';
 import { Effects } from './effects';
 import { closedShapeName } from '../snap/closedShape';
@@ -70,7 +71,7 @@ export class App {
   readonly loop = new Loop();
   private readonly fps = new FpsMeter();
   private readonly views: Toolbar;
-  private readonly hud: HTMLDivElement;
+  private readonly debug: DebugPanel;
   readonly tiles: TileManager;
   readonly drag: TileDragController;
   private readonly tray: Tray;
@@ -265,12 +266,7 @@ export class App {
     });
     this.emitHistory();
 
-    this.hud = document.createElement('div');
-    this.hud.className = 'debug-hud';
-    ui.appendChild(this.hud);
-    window.addEventListener('keydown', (e) => {
-      if (e.key === '`') this.hud.classList.toggle('visible');
-    });
+    this.debug = new DebugPanel(ui, this.counter, () => this.debugStats());
 
     this.adventure = new Adventure({
       ui,
@@ -788,14 +784,18 @@ export class App {
     this.stage.render();
     this.monitorPerformance(dt);
 
-    if (this.hud.classList.contains('visible')) {
-      const c = this.camera.state;
-      const info = this.stage.renderer.info;
-      this.hud.textContent =
-        `fps ${this.fps.fps.toFixed(0)}  tiles ${this.tiles.count}  joins ${this.tiles.graph.size} hinges ${this.physics.hingeCount}  quality ${this.effectiveLevel} (${this.qualitySetting})\n` +
-        `calls ${info.render.calls}  tris ${info.render.triangles}\n` +
-        `cam θ ${c.theta.toFixed(2)} φ ${c.phi.toFixed(2)} r ${c.radius.toFixed(1)}`;
-    }
+    this.debug.update();
+  }
+
+  private debugStats(): string {
+    const c = this.camera.state;
+    const info = this.stage.renderer.info;
+    return (
+      `fps ${this.fps.fps.toFixed(0)}   quality ${this.effectiveLevel} (${this.qualitySetting})\n` +
+      `tiles ${this.tiles.count}   joins ${this.tiles.graph.size}   hinges ${this.physics.hingeCount}   asleep ${this.physics.sleepingCount}\n` +
+      `physics ${this.physics.stepMs.toFixed(2)} ms   draw calls ${info.render.calls}   triangles ${info.render.triangles}\n` +
+      `camera θ ${c.theta.toFixed(2)}  φ ${c.phi.toFixed(2)}  r ${c.radius.toFixed(1)}`
+    );
   }
 
   private updateActionsPosition(): void {

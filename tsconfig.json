@@ -15,7 +15,8 @@
     "isolatedModules": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "useDefineForClassFields": true
+    "useDefineForClassFields": true,
+    "allowImportingTsExtensions": true
   },
-  "include": ["src", "tests", "vite.config.ts"]
+  "include": ["src", "tests"]
 }

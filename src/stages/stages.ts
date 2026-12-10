@@ -146,7 +146,7 @@ const tree = (): Slot[] => [
 export const WORLDS: WorldDef[] = [
   {
     id: 'flat',
-    name: 'Flat Friends',
+    name: 'Picture Puzzles',
     emoji: '🧩',
     color: '#ff8a1c',
     stages: [

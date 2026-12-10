@@ -13,6 +13,7 @@ import { t, targetName } from '../text';
 import { ADVENTURE_ICONS } from '../ui/icons';
 import { loadProgress, recordStars, saveProgress, stageUnlocked, starsFor, totalStars, worldUnlocked, type Progress } from './progress';
 import { StageRunner } from './StageRunner';
+import { cleanBuild } from '../storage/buildData';
 import { WORLDS, findStage, nextStage, type StageDef } from './stages';
 
 /** What Adventure needs from the app. */
@@ -551,8 +552,7 @@ function loadFree(): BuildSnapshot | null {
   try {
     const raw = localStorage.getItem(FREE_KEY);
     if (!raw) return null;
-    const v = JSON.parse(raw) as BuildSnapshot;
-    return Array.isArray(v.tiles) && Array.isArray(v.connections) ? v : null;
+    return cleanBuild(JSON.parse(raw));
   } catch {
     return null;
   }

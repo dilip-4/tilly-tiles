@@ -12,6 +12,8 @@ export class Haptics {
 
   buzz(pattern: number | number[], minGapMs = 60): void {
     if (!this.enabled || typeof navigator.vibrate !== 'function') return;
+    // Browsers refuse (and complain) until the child has touched the screen.
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
     const now = performance.now();
     if (now - this.last < minGapMs) return;
     this.last = now;

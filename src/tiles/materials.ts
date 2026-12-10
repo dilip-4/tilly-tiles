@@ -133,6 +133,8 @@ export class TileMaterialLibrary {
     if (this.fancy === on) return;
     this.fancy = on;
     this.rim.value = on ? this.rimTarget : 0;
+    // The tiny magnet rivets are one draw per tile: skipped on the fast setting.
+    this.rivet.visible = on;
     for (const [key, p] of this.parts) {
       const tex = this.textures(key.split(':')[0] as ShapeId);
       p.gloss.normalMap = on ? tex.normalMap : null;

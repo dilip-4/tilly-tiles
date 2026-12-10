@@ -1,4 +1,5 @@
 import type { BuildSnapshot } from '../tiles/TileManager';
+import { cleanBuild } from './buildData';
 
 /** A saved build: the tiles and joins, plus a small picture of it. */
 export interface SavedBuild {
@@ -13,24 +14,21 @@ export interface SavedBuild {
 const KEY = 'tilly.builds';
 export const MAX_BUILDS = 12;
 
-function isBuild(v: unknown): v is SavedBuild {
-  const b = v as SavedBuild;
-  return (
-    !!b &&
-    typeof b.id === 'string' &&
-    typeof b.at === 'number' &&
-    typeof b.thumb === 'string' &&
-    !!b.build &&
-    Array.isArray(b.build.tiles) &&
-    Array.isArray(b.build.connections)
-  );
+/** A saved entry with its build cleaned up, or null if it is unusable. */
+function toBuild(v: unknown): SavedBuild | null {
+  const b = v as Partial<SavedBuild> | null;
+  if (!b || typeof b.id !== 'string' || typeof b.at !== 'number' || typeof b.thumb !== 'string') return null;
+  // Only our own small JPEG pictures, never a link to somewhere else.
+  if (!b.thumb.startsWith('data:image/')) return null;
+  const build = cleanBuild(b.build);
+  return build && build.tiles.length ? { id: b.id, at: b.at, thumb: b.thumb, build } : null;
 }
 
 export function parseBuilds(raw: string | null): SavedBuild[] {
   if (!raw) return [];
   try {
     const v: unknown = JSON.parse(raw);
-    return Array.isArray(v) ? v.filter(isBuild).slice(0, MAX_BUILDS) : [];
+    return Array.isArray(v) ? v.map(toBuild).filter((b): b is SavedBuild => b !== null).slice(0, MAX_BUILDS) : [];
   } catch {
     return [];
   }

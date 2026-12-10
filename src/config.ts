@@ -49,6 +49,12 @@ export const LOOP = {
   maxSubSteps: 4,
   /** Clamp of a single frame delta (s), e.g. after a tab switch. */
   maxFrameDt: 0.1,
+  /**
+   * Physics time allowed per frame (ms). On a slow phone with a big build
+   * all moving at once, the world runs a bit slower instead of the screen
+   * stuttering.
+   */
+  physicsBudgetMs: 14,
 } as const;
 
 export const LIMITS = {

@@ -34,8 +34,8 @@ describe('my builds', () => {
   it('reads only well-formed saves', () => {
     expect(parseBuilds(null)).toEqual([]);
     expect(parseBuilds('{')).toEqual([]);
-    const ok: SavedBuild = { id: 'a', at: 1, thumb: 'x', build };
-    expect(parseBuilds(JSON.stringify([ok, { id: 3 }, null]))).toEqual([ok]);
+    const ok: SavedBuild = { id: 'a', at: 1, thumb: 'data:image/jpeg;base64,AA', build };
+    expect(parseBuilds(JSON.stringify([ok, { id: 3 }, null, { ...ok, thumb: 'https://example.com/x.png' }]))).toEqual([ok]);
   });
 
   it('adds at the front and stops when full', () => {

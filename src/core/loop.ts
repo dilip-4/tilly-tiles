@@ -51,12 +51,16 @@ export class Loop {
 
     this.acc += dt;
     let steps = 0;
+    const started = performance.now();
     while (this.acc >= LOOP.fixedDt && steps < LOOP.maxSubSteps) {
       for (const f of this.fixed) f(LOOP.fixedDt);
       this.acc -= LOOP.fixedDt;
       steps++;
+      // Always one step per frame; more only while there is time for them.
+      if (performance.now() - started > LOOP.physicsBudgetMs) break;
     }
-    if (steps === LOOP.maxSubSteps) this.acc = 0; // drop backlog rather than spiral
+    // Drop any backlog rather than spiral.
+    if (steps === LOOP.maxSubSteps || this.acc >= LOOP.fixedDt) this.acc = Math.min(this.acc, LOOP.fixedDt * 0.99);
     const alpha = this.acc / LOOP.fixedDt;
     for (const f of this.frame) f(dt, alpha);
   };
