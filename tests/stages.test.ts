@@ -3,6 +3,10 @@ import { coversSlot, fitPose, sq, tri, rt, type Slot, type XZ } from '../src/sta
 import { ALL_STAGES, WORLDS, nextStage } from '../src/stages/stages';
 import { recordStars, stageUnlocked, starsFor, totalStars, worldUnlocked, type Progress } from '../src/stages/progress';
 import { SHAPES } from '../src/tiles/shapes';
+import { dailyStage, dayKey, parseDaily } from '../src/stages/daily';
+
+/** A year of Daily Puzzles, starting on a fixed day. */
+const YEAR = Array.from({ length: 366 }, (_, i) => dailyStage(new Date(2026, 0, 1 + i)));
 
 /** Tile corners on the table for a pose, the same maths as the app (Three.js R_y). */
 function cornersAt(slot: Slot): XZ[] {
@@ -81,7 +85,7 @@ function edgeConnected(slots: Slot[]): boolean {
 
 function layouts(): { id: string; slots: Slot[] }[] {
   const out: { id: string; slots: Slot[] }[] = [];
-  for (const s of ALL_STAGES) {
+  for (const s of [...ALL_STAGES, ...YEAR]) {
     const g = s.goal;
     if (g.kind === 'pattern') out.push({ id: s.id, slots: g.slots });
     if (g.kind === 'fold') out.push({ id: s.id, slots: g.start });
@@ -178,6 +182,8 @@ describe('progress', () => {
     expect(p['flat-1']).toBe(2);
     expect(totalStars(p).got).toBe(2);
     expect(totalStars(p).max).toBe(ALL_STAGES.length * 3);
+    expect(totalStars(p).stages).toBe(ALL_STAGES.length);
+    expect(totalStars(p).done).toBe(Object.values(p).filter((n) => n > 0).length);
   });
 
   it('awards 1 to 3 stars', () => {
@@ -185,5 +191,48 @@ describe('progress', () => {
     expect(starsFor(false, false)).toBe(2);
     expect(starsFor(false, true)).toBe(3);
     expect(starsFor(true, true)).toBe(2);
+  });
+});
+
+describe('daily puzzle', () => {
+  it('is the same all day and different the next day', () => {
+    const morning = dailyStage(new Date(2026, 11, 10, 7, 0));
+    const night = dailyStage(new Date(2026, 11, 10, 23, 30));
+    expect(night).toEqual(morning);
+    expect(morning.id).toBe('daily-2026-12-10');
+    const pictures = YEAR.filter((s) => s.goal.kind === 'pattern').map((s) => JSON.stringify(s.goal));
+    // Nearly every picture day gets its own picture.
+    expect(new Set(pictures).size).toBeGreaterThan(pictures.length * 0.9);
+  });
+
+  it('follows the week: towers on Tuesday, quakes on Thursday, light table on Saturday', () => {
+    for (let i = 0; i < 14; i++) {
+      const d = new Date(2026, 5, 1 + i);
+      const s = dailyStage(d);
+      const day = d.getDay();
+      if (day === 2) expect(s.goal.kind).toBe('tower');
+      else if (day === 4) expect(s.goal.kind).toBe('quake');
+      else {
+        expect(s.goal.kind).toBe('pattern');
+        expect(s.light === 'lightTable').toBe(day === 6);
+      }
+    }
+  });
+
+  it('offers exactly the shapes the picture needs, 4 to 8 pieces', () => {
+    for (const s of YEAR) {
+      const g = s.goal;
+      if (g.kind !== 'pattern') continue;
+      expect(new Set(s.shapes)).toEqual(new Set(g.slots.map((x) => x.shape)));
+      const squares = g.slots.filter((x) => x.shape !== 'triangle').length;
+      expect(squares).toBeGreaterThanOrEqual(4);
+      expect(g.slots.length).toBeLessThanOrEqual(16);
+    }
+  });
+
+  it('uses the local day, and reads saved results safely', () => {
+    expect(dayKey(new Date(2026, 0, 5))).toBe('2026-01-05');
+    expect(parseDaily('{"2026-01-05":3,"bad":2,"2026-01-06":7,"2026-01-07":"x"}')).toEqual({ '2026-01-05': 3 });
+    expect(parseDaily('nope')).toEqual({});
   });
 });

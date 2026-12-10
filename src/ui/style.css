@@ -378,7 +378,8 @@ html, body {
 .home-card .name { font-size: clamp(18px, 4.4vw, 26px); font-weight: 800; }
 .home-card.adventure { box-shadow: 0 10px 30px rgba(255, 138, 28, 0.25), inset 0 -6px 0 rgba(255, 138, 28, 0.25); }
 .home-card.free { box-shadow: 0 10px 30px rgba(31, 139, 255, 0.22), inset 0 -6px 0 rgba(31, 139, 255, 0.25); }
-.home-stars { font-size: 16px; font-weight: 700; color: #e8a200; min-height: 20px; }
+.home-stars { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; font-size: 16px; font-weight: 700; color: #e8a200; min-height: 20px; }
+.home-done { color: var(--ui-fg); opacity: 0.75; }
 
 @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
@@ -746,3 +747,32 @@ html, body {
 #ui.symbols .color-dot[data-color='blue']::after { content: '■'; }
 #ui.symbols .color-dot[data-color='purple']::after { content: '♥'; }
 #ui.symbols .color-dot[data-color='clear']::after { content: '◎'; }
+
+/* Daily Puzzle button under the two big cards. */
+.home-daily {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(480px, calc(100vw - 32px));
+  padding: 10px 16px;
+  border: none;
+  border-radius: 26px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(143, 77, 255, 0.2), inset 0 -5px 0 rgba(143, 77, 255, 0.22);
+  color: var(--ui-fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+  touch-action: manipulation;
+}
+.home-daily:active { transform: scale(0.96); }
+.home-daily .daily-emoji { font-size: 40px; line-height: 1; }
+.home-daily:not(.done) .daily-emoji { animation: daily-bob 1.6s ease-in-out infinite; }
+.home-daily .daily-text { flex: 1; display: flex; flex-direction: column; }
+.home-daily b { font-size: 20px; }
+.home-daily small { font-size: 14px; opacity: 0.75; }
+.home-daily.done small { color: #e8a200; opacity: 1; font-weight: 700; }
+.home-daily .daily-count { font-weight: 700; opacity: 0.7; }
+@keyframes daily-bob { 50% { transform: translateY(-4px) rotate(-6deg); } }
+@media (prefers-reduced-motion: reduce) { .home-daily .daily-emoji { animation: none !important; } }

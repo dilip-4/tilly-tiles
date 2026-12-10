@@ -15,6 +15,7 @@ import { loadProgress, recordStars, saveProgress, stageUnlocked, starsFor, total
 import { StageRunner } from './StageRunner';
 import { cleanBuild } from '../storage/buildData';
 import { WORLDS, findStage, nextStage, type StageDef } from './stages';
+import { dailyStage, dayKey, isDaily, loadDaily, recordDaily, type DailyResults } from './daily';
 
 /** What Adventure needs from the app. */
 export interface AdventureHost {
@@ -98,6 +99,7 @@ export class Adventure {
   private readonly hintBtn: HTMLButtonElement;
   private readonly card: HTMLDivElement;
   private finishTimer = 0;
+  private daily: DailyResults = loadDaily();
   private readonly quakeBtn: HTMLButtonElement;
   /** Quake stage: the build was ready when the quake began; judged when it calms. */
   private quakeCheck: { joins: number; timer: number } | null = null;
@@ -119,7 +121,7 @@ export class Adventure {
     this.hintBtn = button('tool-btn small hint-btn', ADVENTURE_ICONS.hint, 'Hint', () => this.hint());
     this.quakeBtn = button('tool-btn small quake-btn', ADVENTURE_ICONS.quake, 'Quake!', () => host.quake());
     this.hud.append(
-      button('tool-btn small', ADVENTURE_ICONS.map, 'Stage map', () => this.openMap()),
+      button('tool-btn small', ADVENTURE_ICONS.map, 'Stage map', () => this.leaveStageScreen()),
       this.hudGoal,
       bar,
       this.hudLabel,
@@ -173,7 +175,8 @@ export class Adventure {
       ),
       button('home-card free', `<span class="big">🧱</span><span class="name">${t('home.free')}</span>`, t('home.free'), () => this.openFree()),
     );
-    s.append(title, choices);
+    const daily = button('home-daily', '', t('daily.title'), () => this.openDaily());
+    s.append(title, choices, daily);
     this.host.ui.appendChild(s);
     return s;
   }
@@ -181,7 +184,34 @@ export class Adventure {
   private refreshHomeStars(): void {
     const t = totalStars(this.progress);
     const h = this.home.querySelector('.home-stars');
-    if (h) h.textContent = `★ ${t.got} / ${t.max}`;
+    // Stars for the kids; challenges finished for the grown-ups.
+    if (h) h.innerHTML = `<span title="Stars">★ ${t.got} / ${t.max}</span><span class="home-done" title="Challenges finished">🏁 ${t.done} / ${t.stages}</span>`;
+    this.refreshDaily();
+  }
+
+  /** The Daily Puzzle button: today's picture, and a tick once it's done. */
+  private refreshDaily(): void {
+    const b = this.home.querySelector('.home-daily');
+    if (!b) return;
+    const now = new Date();
+    const today = dailyStage(now);
+    const stars = this.daily[dayKey(now)] ?? 0;
+    const solved = Object.keys(this.daily).length;
+    b.classList.toggle('done', stars > 0);
+    b.innerHTML =
+      `<span class="daily-emoji">${today.emoji}</span>` +
+      `<span class="daily-text"><b>${t('daily.title')}</b><small>${stars ? `${'★'.repeat(stars)} ${t('daily.done')}` : t('daily.new')}</small></span>` +
+      (solved ? `<span class="daily-count" title="${t('daily.solved')}">📅 ${solved}</span>` : '');
+  }
+
+  openDaily(): void {
+    this.startStage(dailyStage(new Date()));
+  }
+
+  /** From a stage: back to the map, or home for the Daily Puzzle. */
+  private leaveStageScreen(): void {
+    if (this.runner && isDaily(this.runner.stage.id)) this.openHome();
+    else this.openMap();
   }
 
   openHome(): void {
@@ -213,7 +243,7 @@ export class Adventure {
 
   /** Menu button in the toolbar: free play → home, stage → map. */
   back(): void {
-    if (this.mode === 'stage') this.openMap();
+    if (this.mode === 'stage') this.leaveStageScreen();
     else this.openHome();
   }
 
@@ -378,8 +408,12 @@ export class Adventure {
     if (!r) return;
     this.finishing = true;
     const stars = starsFor(r.hintUsed, bonus);
-    recordStars(this.progress, r.stage.id, stars);
-    saveProgress(this.progress);
+    if (isDaily(r.stage.id)) {
+      this.daily = recordDaily(this.daily, r.stage.id.slice('daily-'.length), stars);
+    } else {
+      recordStars(this.progress, r.stage.id, stars);
+      saveProgress(this.progress);
+    }
     const kind = r.stage.goal.kind;
     // 3D shapes already got their cheer when they closed.
     if (kind === 'pattern' || kind === 'tower' || kind === 'quake') {
@@ -416,7 +450,9 @@ export class Adventure {
     );
     const buttons = el('div', 'finish-buttons');
     buttons.append(
-      button('tool-btn', ADVENTURE_ICONS.map, 'Stage map', () => this.openMap()),
+      isDaily(stage.id)
+        ? button('tool-btn', ADVENTURE_ICONS.menu, 'Home', () => this.openHome())
+        : button('tool-btn', ADVENTURE_ICONS.map, 'Stage map', () => this.openMap()),
       button('tool-btn', ADVENTURE_ICONS.again, 'Play again', () => this.restart()),
     );
     if (next && nextOpen) buttons.appendChild(button('tool-btn primary', ADVENTURE_ICONS.next, 'Next stage', () => this.startStage(next)));

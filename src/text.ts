@@ -6,6 +6,10 @@
 const EN = {
   'home.adventure': 'Adventure',
   'home.free': 'Free play',
+  'daily.title': 'Daily puzzle',
+  'daily.new': 'A new one every day!',
+  'daily.done': 'Done today — come back tomorrow!',
+  'daily.solved': 'Daily puzzles solved',
 
   'goal.pattern': 'Fill in the shapes!',
   'goal.fold': 'Fold it into a {x}!',

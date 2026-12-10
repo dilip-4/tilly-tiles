@@ -58,16 +58,22 @@ export function stageUnlocked(p: Progress, worldIndex: number, stageIndex: numbe
   return !!prev && (p[prev.id] ?? 0) > 0;
 }
 
-export function totalStars(p: Progress, worlds: WorldDef[] = WORLDS): { got: number; max: number } {
+/** Stars earned out of all there are, and challenges finished out of all there are. */
+export function totalStars(p: Progress, worlds: WorldDef[] = WORLDS): { got: number; max: number; done: number; stages: number } {
   let got = 0;
   let max = 0;
+  let done = 0;
+  let stages = 0;
   for (const w of worlds) {
     for (const s of w.stages) {
-      got += p[s.id] ?? 0;
+      const n = p[s.id] ?? 0;
+      got += n;
       max += 3;
+      if (n > 0) done++;
+      stages++;
     }
   }
-  return { got, max };
+  return { got, max, done, stages };
 }
 
 /** Stars for a finished stage: 1 for finishing, +1 without a hint, +1 for the stage's bonus. */
