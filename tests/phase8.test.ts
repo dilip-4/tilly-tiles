@@ -15,6 +15,9 @@ describe('settings', () => {
   it('fills in defaults and drops bad values', () => {
     expect(parseSettings(null)).toEqual(DEFAULT_SETTINGS);
     expect(parseSettings('not json')).toEqual(DEFAULT_SETTINGS);
+    expect(DEFAULT_SETTINGS.viewLock).toBe(false);
+    expect(parseSettings('{"viewLock":true}').viewLock).toBe(true);
+    expect(parseSettings('{"viewLock":"yes"}').viewLock).toBe(false);
     const s = parseSettings(JSON.stringify({ volume: 7, screenTime: 17, symbols: true, childLock: 'yes' }));
     expect(s.volume).toBe(DEFAULT_SETTINGS.volume);
     expect(s.screenTime).toBe(0);

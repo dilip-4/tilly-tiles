@@ -46,6 +46,15 @@ export class Toolbar {
     if (b) b.disabled = disabled;
   }
 
+  /** Swap a button's icon, keeping its badge. */
+  setIcon(id: string, icon: string): void {
+    const b = this.buttons.get(id);
+    if (!b) return;
+    const badge = b.querySelector('.badge');
+    b.innerHTML = icon;
+    if (badge) b.appendChild(badge);
+  }
+
   setBadge(id: string, text: string): void {
     const b = this.buttons.get(id);
     if (!b) return;

@@ -13,3 +13,9 @@ export function toast(parent: HTMLElement, html: string, ms = 2200): void {
   window.clearTimeout(timer);
   timer = window.setTimeout(() => el?.classList.remove('visible'), ms);
 }
+
+/** Take the message away now. */
+export function hideToast(): void {
+  window.clearTimeout(timer);
+  el?.classList.remove('visible');
+}

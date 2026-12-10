@@ -10,16 +10,17 @@ export class TileActions {
     this.el = document.createElement('div');
     this.el.className = 'tile-actions';
     const defs: [TileAction, string][] = [
+      // Standing a tile up like a wall is the move kids look for most: first and coloured.
+      ['stand', 'Stand up / lay down'],
       ['rotate', 'Rotate'],
       ['flip', 'Flip'],
-      ['stand', 'Stand up / lay down'],
       ['copy', 'Duplicate'],
       ['trash', 'Delete'],
     ];
     for (const [id, label] of defs) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = `tool-btn small${id === 'trash' ? ' danger' : ''}`;
+      b.className = `tool-btn small${id === 'trash' ? ' danger' : ''}${id === 'stand' ? ' stand' : ''}`;
       b.innerHTML = ACTION_ICONS[id];
       b.setAttribute('aria-label', label);
       b.title = label;

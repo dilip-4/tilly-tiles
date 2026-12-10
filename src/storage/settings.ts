@@ -16,6 +16,8 @@ export interface Settings {
   childLock: boolean;
   /** Minutes before a gentle "time for a break" (0 = off). */
   screenTime: number;
+  /** One-finger drags only ever move tiles, never turn the view. */
+  viewLock: boolean;
 }
 
 const KEY = 'tilly.settings';
@@ -32,6 +34,7 @@ export const DEFAULT_SETTINGS: Settings = {
   symbols: false,
   childLock: true,
   screenTime: 0,
+  viewLock: false,
 };
 
 const bool = (v: unknown, d: boolean): boolean => (typeof v === 'boolean' ? v : d);
@@ -51,6 +54,7 @@ export function parseSettings(raw: string | null): Settings {
       speech: bool(v.speech, d.speech),
       symbols: bool(v.symbols, d.symbols),
       childLock: bool(v.childLock, d.childLock),
+      viewLock: bool(v.viewLock, d.viewLock),
       screenTime: (SCREEN_TIME_CHOICES as readonly unknown[]).includes(v.screenTime) ? (v.screenTime as number) : d.screenTime,
     };
   } catch {

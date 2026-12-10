@@ -13,6 +13,9 @@ const DRAG_THRESHOLD_PX = 6;
 const LIFT = 0.35;
 const DOUBLE_TAP_MS = 260;
 const LONG_PRESS_MS = 450;
+/** How far (CSS px) from a tile a touch still picks it up. */
+const GRAB_SLOP_TOUCH_PX = 22;
+const GRAB_SLOP_MOUSE_PX = 6;
 
 export interface DragHooks {
   /** Screen rects where a release deletes the tile (bin, tray). */
@@ -91,8 +94,7 @@ export class TileDragController implements PointerClaimant {
   }
 
   tryBegin(e: PointerEvent, ndc: { x: number; y: number }): boolean {
-    this.raycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), this.camera);
-    const hit = this.tiles.pick(this.raycaster);
+    const hit = this.pickNear(ndc, e.pointerType === 'mouse' ? GRAB_SLOP_MOUSE_PX : GRAB_SLOP_TOUCH_PX);
     if (!hit) return false;
     const a = this.makeActive(hit.tile, e, false, hit.point);
     this.active = a;
@@ -135,6 +137,31 @@ export class TileDragController implements PointerClaimant {
     this.hooks.onSelect(null);
     this.enterFree(a, true);
     this.move(e, this.toNdc(e));
+  }
+
+  /**
+   * The tile under the finger, or failing that the nearest tile within `slop`
+   * pixels: a fingertip is big and tiles are thin, so a near miss still picks
+   * the tile up instead of turning the whole view.
+   */
+  private pickNear(ndc: { x: number; y: number }, slop: number): { tile: Tile; point: THREE.Vector3 } | null {
+    const at = (x: number, y: number): { tile: Tile; point: THREE.Vector3 } | null => {
+      this.raycaster.setFromCamera(new THREE.Vector2(x, y), this.camera);
+      return this.tiles.pick(this.raycaster);
+    };
+    const direct = at(ndc.x, ndc.y);
+    if (direct || slop <= 0) return direct;
+    const el = document.getElementById('scene');
+    const w = el?.clientWidth || window.innerWidth;
+    const h = el?.clientHeight || window.innerHeight;
+    for (const r of [slop / 2, slop]) {
+      for (let k = 0; k < 8; k++) {
+        const ang = (k / 8) * Math.PI * 2;
+        const hit = at(ndc.x + ((Math.cos(ang) * r) / w) * 2, ndc.y + ((Math.sin(ang) * r) / h) * 2);
+        if (hit) return hit;
+      }
+    }
+    return null;
   }
 
   private toNdc(e: PointerEvent): { x: number; y: number } {

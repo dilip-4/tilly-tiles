@@ -39,6 +39,10 @@ const EN = {
   'finish.3': 'Amazing!',
 
   'toast.holdClear': '✋ Hold to clear',
+  'toast.viewLocked': '🔒 View locked: drag moves tiles only',
+  'toast.viewUnlocked': '🔓 View unlocked: drag the table to turn it',
+  'toast.lockedDrag': '🔒 View is locked. Pinch with two fingers to zoom',
+  'toast.focus': '👆 Tap the corner button to bring the buttons back',
   'toast.allTiles': "🧲 {x} / {x} — that's all the tiles!",
   'toast.sun': '☀ Drag the sun!',
   'toast.saved': '💾 Saved!',

@@ -11,7 +11,7 @@ export interface PointerClaimant {
   end(e: PointerEvent, cancelled: boolean): void;
 }
 
-type CameraMode = 'none' | 'pending' | 'orbit' | 'pan' | 'pinch';
+type CameraMode = 'none' | 'pending' | 'orbit' | 'pan' | 'pinch' | 'locked';
 
 interface TrackedPointer {
   id: number;
@@ -45,6 +45,12 @@ export class InputRouter {
   onEmptyTap: ((ndc: { x: number; y: number }) => void) | null = null;
   /** Fired whenever the user starts any interaction (used to stop showcase etc.). */
   onUserActivity: (() => void) | null = null;
+  /** One-finger (or one-button) drags never turn or move the view; pinch still zooms. */
+  viewLocked = false;
+  /** Fired when a drag on empty space was ignored because the view is locked. */
+  onLockedDrag: (() => void) | null = null;
+  /** While this returns true the lock is ignored (the tutorial asks the child to turn the view). */
+  lockPaused: (() => boolean) | null = null;
 
   constructor(
     private readonly el: HTMLElement,
@@ -153,6 +159,11 @@ export class InputRouter {
     if (this.mode === 'pending') {
       const moved = Math.hypot(p.x - p.startX, p.y - p.startY);
       if (moved < CAMERA.dragThresholdPx) return;
+      if (this.viewLocked && !this.lockPaused?.()) {
+        this.mode = 'locked';
+        this.onLockedDrag?.();
+        return;
+      }
       this.mode = p.pan ? 'pan' : 'orbit';
     }
 

@@ -1,3 +1,6 @@
+/* Anything marked hidden stays hidden, whatever its own display style. */
+[hidden] { display: none !important; }
+
 :root {
   --ui-bg: rgba(255, 255, 255, 0.78);
   --ui-fg: #4a3a2a;
@@ -520,6 +523,17 @@ html, body {
 @media (max-width: 460px) {
   .stage-hud { top: calc(120px + var(--safe-top)); left: calc(12px + var(--safe-left)); transform: none; gap: 4px; }
   .stage-hud .goal-bar { width: 44px; }
+  /* Never under the right-hand button column (46px + margins). */
+  .stage-hud {
+    max-width: calc(100vw - 82px - var(--safe-left) - var(--safe-right));
+    flex-wrap: wrap;
+    padding: 4px;
+    gap: 3px;
+    border-radius: 26px;
+  }
+  .stage-hud .tool-btn.small { width: 40px; height: 40px; }
+  .stage-hud .tool-btn.small svg { width: 22px; height: 22px; }
+  .stage-hud .goal-label { font-size: 15px; }
   #ui.in-stage .toast { top: calc(184px + var(--safe-top)); }
   .tut-bubble { top: calc(124px + var(--safe-top)); }
 }
@@ -776,3 +790,14 @@ html, body {
 .home-daily .daily-count { font-weight: 700; opacity: 0.7; }
 @keyframes daily-bob { 50% { transform: translateY(-4px) rotate(-6deg); } }
 @media (prefers-reduced-motion: reduce) { .home-daily .daily-emoji { animation: none !important; } }
+
+/* Stand up / lay down: the action kids look for most. */
+.tile-actions .tool-btn.stand { background: var(--ui-accent); color: #fff; }
+
+/* Hide-buttons mode: only the tray, the tile buttons and the button that brings everything back. */
+#ui.focus .toolbar.history,
+#ui.focus .bin,
+#ui.focus .tile-count,
+#ui.focus .toolbar.views > :not([data-id='focus']) { display: none; }
+#ui.focus .toolbar.views [data-id='focus'] { opacity: 0.8; }
+#ui.focus .stage-hud { top: calc(12px + var(--safe-top)); }
