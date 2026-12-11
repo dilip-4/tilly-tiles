@@ -3,6 +3,7 @@
 A 3D magnetic tiles playset for kids aged 3–10 that runs in the browser and installs like an app. You build with see-through coloured tiles that snap together like magnets, fold flat nets into 3D shapes, and shake it all with a quake.
 
 - **Free play:** build anything. Tiles snap edge to edge and fold on their hinges, and the physics is real, so weak towers fall.
+- **Touch:** one finger only ever moves tiles, so a near miss never spins the table. Two fingers turn and zoom the view, or use the ↺ ↻ buttons. Pulling one tile out of a build leaves the rest in place; hold a tile a moment to move the whole build.
 - **Adventure:** 38 stages in 7 worlds, each giving 1–3 stars. Fill in pictures, fold nets into shapes, build towers up to the star, make shapes from scratch, build 3D animals over see-through ghosts, and build things that survive a quake. No lives, timers or fail screens.
 - **Lighting:** colour mixing, coloured shadows, and Daylight, Evening lamp and Light table modes.
 - **Sound:** every sound is generated in the browser, plus vibration and a quiet bedtime mode. Tile names can be spoken aloud.

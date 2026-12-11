@@ -72,6 +72,12 @@ export class CameraController {
     return { dTheta, dPhi };
   }
 
+  /** Turn the table smoothly by an angle (radians); positive turns it to the left. */
+  turnBy(dTheta: number): void {
+    this.velTheta = this.velPhi = 0;
+    this.goalTheta += dTheta;
+  }
+
   /** Pan so content under the finger follows it (screen-plane pan). */
   panByPixels(dx: number, dy: number): void {
     const h = Math.max(1, this.viewport().height);

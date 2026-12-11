@@ -79,7 +79,7 @@ export class App {
   private focus = false;
   /** Full screen was entered by the hide-buttons mode (so leaving it ends the mode). */
   private focusFullscreen = false;
-  private lockedHintAt = -Infinity;
+  private turnHintAt = -Infinity;
   private readonly bin: Bin;
   private selected: Tile | null = null;
   private readonly tmpV = new THREE.Vector3();
@@ -184,7 +184,8 @@ export class App {
 
     this.views = new Toolbar(ui, 'views', [
       { id: 'focus', icon: ICONS.focus, label: 'Hide buttons', toggle: true, onPress: () => this.setFocus(!this.focus) },
-      { id: 'lock', icon: ICONS.unlock, label: 'Lock the view', toggle: true, onPress: () => this.toggleViewLock() },
+      { id: 'turnLeft', icon: ICONS.turnLeft, label: 'Turn the table left', onPress: () => this.turnTable(1) },
+      { id: 'turnRight', icon: ICONS.turnRight, label: 'Turn the table right', onPress: () => this.turnTable(-1) },
       { id: 'reset', icon: ICONS.home, label: 'Reset view', onPress: () => this.camera.setView('reset') },
       { id: 'top', icon: ICONS.top, label: 'Top view', onPress: () => this.camera.setView('top') },
       { id: 'front', icon: ICONS.front, label: 'Front view', onPress: () => this.camera.setView('front') },
@@ -194,14 +195,14 @@ export class App {
       { id: 'quality', icon: ICONS.quality, label: 'Graphics quality', onPress: () => this.cycleQuality() },
     ]);
     this.views.setBadge('quality', BADGE[this.qualitySetting]);
-    this.syncLockButton();
-    this.input.onLockedDrag = () => {
+    this.input.onIgnoredDrag = () => {
+      // Only when nothing else is going on, and not over and over.
+      if (this.drag.dragging) return;
       const now = performance.now();
-      if (now - this.lockedHintAt < 5000) return;
-      this.lockedHintAt = now;
-      toast(this.ui, tr('toast.lockedDrag'));
+      if (now - this.turnHintAt < 20000) return;
+      this.turnHintAt = now;
+      toast(this.ui, tr('toast.twoFingers'));
     };
-    this.input.lockPaused = () => this.tutorial.active;
     document.addEventListener('fullscreenchange', () => {
       // Leaving full screen with the system back gesture or Esc brings the buttons back too.
       if (!document.fullscreenElement && this.focus && this.focusFullscreen) this.setFocus(false);
@@ -413,17 +414,10 @@ export class App {
   }
 
   /** A setting changed (settings screen or the sound button). */
-  private toggleViewLock(): void {
-    const on = !this.settings.viewLock;
-    this.changeSettings({ ...this.settings, viewLock: on });
-    this.syncLockButton();
-    toast(this.ui, tr(on ? 'toast.viewLocked' : 'toast.viewUnlocked'));
-  }
-
-  private syncLockButton(): void {
-    this.views.setPressed('lock', this.settings.viewLock);
-    this.views.setIcon('lock', this.settings.viewLock ? ICONS.lock : ICONS.unlock);
-    this.views.el.querySelector('[data-id="lock"]')?.setAttribute('aria-label', this.settings.viewLock ? 'Unlock the view' : 'Lock the view');
+  /** The turn buttons: an eighth of a turn each press. */
+  private turnTable(dir: 1 | -1): void {
+    this.setAutoRotate(false);
+    this.camera.turnBy((dir * Math.PI) / 4);
   }
 
   /** Hide every button except the tray and this one, and go full screen where the browser allows. */
@@ -468,7 +462,6 @@ export class App {
 
   private applySettings(s: Settings): void {
     this.settings = s;
-    this.input.viewLocked = s.viewLock;
     this.tiles.lib.setSymbols(s.symbols);
     this.ui.classList.toggle('symbols', s.symbols);
     this.speech.enabled = s.speech;

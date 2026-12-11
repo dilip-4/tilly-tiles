@@ -10,6 +10,8 @@ interface Step {
   text: Key;
   /** Where the hand moves: from, to (page pixels), and whether it presses. */
   path: () => { from: [number, number]; to: [number, number]; tap?: boolean };
+  /** The hand to show (default one finger). */
+  hand?: string;
 }
 
 export interface TutorialHost {
@@ -78,7 +80,7 @@ export class Tutorial {
     this.steps = [
       { id: 'drag', text: 'tut.drag', path: () => ({ from: h.trayPoint(), to: h.tablePoint() }) },
       { id: 'snap', text: 'tut.snap', path: () => ({ from: h.trayPoint(), to: offset(h.tablePoint(), 50, 0) }) },
-      { id: 'orbit', text: 'tut.orbit', path: () => ({ from: offset(h.tablePoint(), -110, 70), to: offset(h.tablePoint(), 110, 70) }) },
+      { id: 'orbit', text: 'tut.orbit', hand: '✌️', path: () => ({ from: offset(h.tablePoint(), -110, 70), to: offset(h.tablePoint(), 110, 70) }) },
       { id: 'turn', text: 'tut.turn', path: () => ({ from: h.tablePoint(), to: h.tablePoint(), tap: true }) },
     ];
     this.el.classList.add('open');
@@ -106,6 +108,7 @@ export class Tutorial {
   private animate(s: Step): void {
     this.anim?.cancel();
     const p = s.path();
+    this.hand.textContent = s.hand ?? '👆';
     const at = (xy: [number, number], scale = 1): string => `translate(${xy[0]}px, ${xy[1]}px) scale(${scale})`;
     const frames: Keyframe[] = p.tap
       ? [

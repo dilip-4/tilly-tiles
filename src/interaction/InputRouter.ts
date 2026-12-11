@@ -11,7 +11,7 @@ export interface PointerClaimant {
   end(e: PointerEvent, cancelled: boolean): void;
 }
 
-type CameraMode = 'none' | 'pending' | 'orbit' | 'pan' | 'pinch' | 'locked';
+type CameraMode = 'none' | 'pending' | 'orbit' | 'pan' | 'pinch' | 'ignored';
 
 interface TrackedPointer {
   id: number;
@@ -21,12 +21,19 @@ interface TrackedPointer {
   startY: number;
   button: number;
   pan: boolean;
+  /** A finger (or pen), not a mouse. */
+  touch: boolean;
 }
 
 /**
  * Routes pointer input. The rule: a gesture that *starts* on a tile belongs to
  * that tile for its whole lifetime; a gesture that starts on empty space
  * belongs to the camera. They can never conflict.
+ *
+ * On a touch screen one finger only ever moves tiles: the view turns with two
+ * fingers (pinch zooms too) or the turn buttons, so a near miss on a tile never
+ * spins the table. A mouse still turns the view with a left drag on empty space.
+ * The view never keeps spinning after the finger lifts.
  */
 export class InputRouter {
   private claimants: PointerClaimant[] = [];
@@ -38,19 +45,12 @@ export class InputRouter {
   private pinchDist = 0;
   private pinchMid = { x: 0, y: 0 };
 
-  // Release-velocity estimation for orbit inertia.
-  private samples: { t: number; dTheta: number; dPhi: number }[] = [];
-
   /** Fired when empty space is tapped without dragging. */
   onEmptyTap: ((ndc: { x: number; y: number }) => void) | null = null;
   /** Fired whenever the user starts any interaction (used to stop showcase etc.). */
   onUserActivity: (() => void) | null = null;
-  /** One-finger (or one-button) drags never turn or move the view; pinch still zooms. */
-  viewLocked = false;
-  /** Fired when a drag on empty space was ignored because the view is locked. */
-  onLockedDrag: (() => void) | null = null;
-  /** While this returns true the lock is ignored (the tutorial asks the child to turn the view). */
-  lockPaused: (() => boolean) | null = null;
+  /** Fired when a one-finger drag on empty space was ignored (say how to turn the view). */
+  onIgnoredDrag: (() => void) | null = null;
 
   constructor(
     private readonly el: HTMLElement,
@@ -124,12 +124,12 @@ export class InputRouter {
     // Camera gesture.
     this.capture(e.pointerId);
     const pan = e.button === 1 || e.button === 2 || e.shiftKey || e.ctrlKey || e.metaKey;
-    this.pointers.set(e.pointerId, { id: e.pointerId, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, button: e.button, pan });
+    const touch = e.pointerType !== 'mouse';
+    this.pointers.set(e.pointerId, { id: e.pointerId, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, button: e.button, pan, touch });
 
     if (this.pointers.size === 1) {
       this.mode = 'pending';
       this.cam.beginInteraction();
-      this.samples = [];
     } else if (this.pointers.size === 2) {
       this.startPinch();
     }
@@ -141,7 +141,6 @@ export class InputRouter {
     this.mode = 'pinch';
     this.pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
     this.pinchMid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    this.samples = [];
   }
 
   private onMove = (e: PointerEvent): void => {
@@ -159,19 +158,16 @@ export class InputRouter {
     if (this.mode === 'pending') {
       const moved = Math.hypot(p.x - p.startX, p.y - p.startY);
       if (moved < CAMERA.dragThresholdPx) return;
-      if (this.viewLocked && !this.lockPaused?.()) {
-        this.mode = 'locked';
-        this.onLockedDrag?.();
+      if (p.touch) {
+        this.mode = 'ignored';
+        this.onIgnoredDrag?.();
         return;
       }
       this.mode = p.pan ? 'pan' : 'orbit';
     }
 
     if (this.mode === 'orbit') {
-      const d = this.cam.orbitByPixels(dx, dy);
-      const t = performance.now();
-      this.samples.push({ t, ...d });
-      while (this.samples.length > 0 && t - (this.samples[0]?.t ?? t) > 100) this.samples.shift();
+      this.cam.orbitByPixels(dx, dy);
     } else if (this.mode === 'pan') {
       this.cam.panByPixels(dx, dy);
     } else if (this.mode === 'pinch') {
@@ -180,7 +176,8 @@ export class InputRouter {
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       if (this.pinchDist > 0 && dist > 0) this.cam.zoom(this.pinchDist / dist, this.ndc({ clientX: mid.x, clientY: mid.y }));
-      this.cam.panByPixels(mid.x - this.pinchMid.x, mid.y - this.pinchMid.y);
+      // Both fingers sliding together turn the table.
+      this.cam.orbitByPixels(mid.x - this.pinchMid.x, mid.y - this.pinchMid.y);
       this.pinchDist = dist;
       this.pinchMid = mid;
     }
@@ -202,33 +199,17 @@ export class InputRouter {
 
     if (this.pointers.size === 0) {
       if (this.mode === 'pending' && !cancelled) this.onEmptyTap?.(this.ndc(e));
-      let vT = 0;
-      let vP = 0;
-      if (this.mode === 'orbit' && this.samples.length > 1) {
-        const first = this.samples[0];
-        const last = this.samples[this.samples.length - 1];
-        const span = first && last ? (last.t - first.t) / 1000 : 0;
-        // Only fling if the finger was still moving at release.
-        if (span > 0.01 && last && performance.now() - last.t < 60) {
-          for (const s of this.samples) {
-            vT += s.dTheta;
-            vP += s.dPhi;
-          }
-          vT /= span;
-          vP /= span;
-        }
-      }
       this.mode = 'none';
-      this.cam.endInteraction(vT, vP);
+      // No fling: the view stops where the finger left it.
+      this.cam.endInteraction();
     } else if (this.pointers.size === 1) {
-      // Pinch -> one finger left: continue as orbit without a jump.
       const rest = [...this.pointers.values()][0];
       if (rest) {
         rest.startX = rest.x;
         rest.startY = rest.y;
       }
-      this.mode = 'pending';
-      this.samples = [];
+      // Pinch -> one finger left: a finger just stays put; a mouse carries on turning.
+      this.mode = rest?.touch ? 'ignored' : 'pending';
     } else if (this.pointers.size >= 2) {
       this.startPinch();
     }

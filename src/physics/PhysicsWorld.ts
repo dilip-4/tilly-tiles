@@ -88,6 +88,8 @@ interface HoldPoint {
   /** Invisible kinematic "hand" at the finger, joined to the grab point by a spring. */
   hand: RAPIER.RigidBody;
   spring: RAPIER.ImpulseJoint;
+  /** The build's base, pinned to the table while one of its tiles is pulled. */
+  anchor: number | null;
 }
 
 /** A whole structure lifted rigidly (kinematic). */
@@ -448,7 +450,34 @@ export class PhysicsWorld {
       b.body,
       true,
     );
-    this.hold = { kind: 'point', id: t.id, localPoint: local, target: worldPoint.clone(), stretchTime: 0, hand, spring };
+    const anchor = this.pickAnchor(t.id);
+    if (anchor !== null) this.bodies.get(anchor)?.body.setBodyType(RAPIER.RigidBodyType.Fixed, true);
+    this.hold = { kind: 'point', id: t.id, localPoint: local, target: worldPoint.clone(), stretchTime: 0, hand, spring, anchor };
+  }
+
+  /**
+   * The tile that keeps a build in place while one of its tiles is pulled: the
+   * lowest tile lying on the table, with the most joins. Pinning it means a pull
+   * folds the tile on its hinge or pops it off, instead of dragging the whole
+   * build across the table (long-press moves the whole build).
+   */
+  private pickAnchor(heldId: number): number | null {
+    let best: number | null = null;
+    let bestScore = -Infinity;
+    for (const id of this.tiles.graph.component(heldId)) {
+      if (id === heldId) continue;
+      const b = this.bodies.get(id);
+      if (!b) continue;
+      const low = minY(b.tile.shape, { pos: b.tile.targetPos, quat: b.tile.targetQuat });
+      if (low > 0.15) continue; // not resting on the table
+      const flat = Math.abs(new THREE.Vector3(0, 0, 1).applyQuaternion(b.tile.targetQuat).y) > 0.9;
+      const score = (flat ? 10 : 0) + this.tiles.graph.connectionsOf(id).length - b.tile.targetPos.y;
+      if (score > bestScore) {
+        bestScore = score;
+        best = id;
+      }
+    }
+    return best;
   }
 
   setPointTarget(p: THREE.Vector3): void {
@@ -493,6 +522,13 @@ export class PhysicsWorld {
     if (h.kind === 'point') {
       this.world.removeImpulseJoint(h.spring, true);
       this.world.removeRigidBody(h.hand);
+      const a = h.anchor === null ? undefined : this.bodies.get(h.anchor);
+      if (a) {
+        a.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+        a.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        a.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        a.prevVel.set(0, 0, 0);
+      }
     }
     const ids = h.kind === 'group' ? h.ids : [h.id];
     for (const id of ids) {
