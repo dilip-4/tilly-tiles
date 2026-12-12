@@ -1,18 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_STAGES } from '../src/stages/stages';
-import { cross, dist, onTable, pieceCorners, pieceNormal, type ModelPiece, type V3 } from '../src/stages/models';
-import { SHAPES, TILE_THICKNESS } from '../src/tiles/shapes';
+import { cross, dist, joints, onTable, pieceCorners, pieceNormal, touchesTable, type ModelPiece, type V3 } from '../src/stages/models';
+import { SHAPES, TILE_THICKNESS, restHeight } from '../src/tiles/shapes';
 
-const models = ALL_STAGES.flatMap((s) => (s.goal.kind === 'model' ? [{ id: s.id, shapes: s.shapes, pieces: s.goal.pieces }] : []));
+const models = ALL_STAGES.flatMap((s) => (s.goal.kind === 'model' ? [{ id: s.id, shapes: s.shapes, bridge: !!s.goal.crossing, pieces: s.goal.pieces }] : []));
 const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const shared = (a: ModelPiece, b: ModelPiece): number => {
-  const cb = pieceCorners(b);
-  return pieceCorners(a).filter((c) => cb.some((k) => dist(c, k) < 0.05)).length;
-};
+const animals = models.filter((m) => m.id.startsWith('animal'));
 
-describe('animal models', () => {
-  it('there are six animals', () => {
-    expect(models.map((m) => m.id)).toEqual(['animal-1', 'animal-2', 'animal-3', 'animal-4', 'animal-5', 'animal-6']);
+describe('animal and vehicle models', () => {
+  it('there are six animals and seven vehicles', () => {
+    expect(animals).toHaveLength(6);
+    expect(models.filter((m) => m.id.startsWith('vehicle'))).toHaveLength(7);
   });
 
   it('every piece is a real tile pose (no stretching or skew)', () => {
@@ -29,8 +27,8 @@ describe('animal models', () => {
   it('nothing goes under the table and flat pieces lie on it', () => {
     for (const m of models) {
       for (const p of m.pieces) {
-        for (const c of pieceCorners(p)) expect(c[1], m.id).toBeGreaterThan(TILE_THICKNESS / 2 - 1e-6);
-        if (onTable(p)) expect(p.pos[1], m.id).toBeCloseTo(TILE_THICKNESS / 2, 6);
+        for (const c of pieceCorners(p)) expect(c[1], m.id).toBeGreaterThan((m.bridge ? 0 : TILE_THICKNESS / 2) - 1e-6);
+        if (onTable(p)) expect(p.pos[1], m.id).toBeCloseTo(restHeight(p.shape), 6);
       }
     }
   });
@@ -52,18 +50,19 @@ describe('animal models', () => {
   it('every raised piece is held by a whole shared edge, and can be built in order', () => {
     for (const m of models) {
       m.pieces.forEach((p, i) => {
-        if (onTable(p)) return;
-        const holders = m.pieces.slice(0, i).filter((q) => shared(p, q) >= 2);
+        // Bridge pieces are kept in place until the last one is in.
+        if (onTable(p) || (m.bridge && touchesTable(p))) return;
+        const holders = m.pieces.slice(0, i).filter((q) => joints(p, q) > 0);
         expect(holders.length, `${m.id} piece ${i} (${p.shape})`).toBeGreaterThan(0);
       });
     }
   });
 
   it('raised pieces meet their neighbours edge to edge (closed bodies)', () => {
-    for (const m of models) {
+    for (const m of animals) {
       for (const p of m.pieces.filter((x) => !onTable(x))) {
         const edges = SHAPES[p.shape].polygon.length;
-        const joined = m.pieces.filter((q) => q !== p && shared(p, q) >= 2).length;
+        const joined = m.pieces.filter((q) => q !== p && joints(p, q) > 0).length;
         // A wall or roof of a closed body touches something on every side
         // (a rectangle's long side may meet one neighbour).
         expect(joined, `${m.id} ${p.shape}`).toBeGreaterThanOrEqual(edges - (p.shape === 'rectangle' ? 1 : 0));
@@ -77,7 +76,7 @@ describe('animal models', () => {
       const part = m.pieces.map((_, i) => i);
       const find = (i: number): number => (part[i] === i ? i : (part[i] = find(part[i] as number)));
       m.pieces.forEach((a, i) => m.pieces.forEach((b, j) => {
-        if (i < j && shared(a, b) >= 2) part[find(i)] = find(j);
+        if (i < j && joints(a, b) > 0) part[find(i)] = find(j);
       }));
       m.pieces.forEach((a, i) => m.pieces.forEach((b, j) => {
         if (i >= j || find(i) === find(j)) return;

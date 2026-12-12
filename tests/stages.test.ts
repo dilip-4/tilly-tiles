@@ -3,6 +3,8 @@ import { coversSlot, fitPose, sq, tri, rt, type Slot, type XZ } from '../src/sta
 import { ALL_STAGES, WORLDS, nextStage } from '../src/stages/stages';
 import { recordStars, stageUnlocked, starsFor, totalStars, worldUnlocked, type Progress } from '../src/stages/progress';
 import { SHAPES } from '../src/tiles/shapes';
+import type { ColorId } from '../src/tiles/palette';
+import { exact, stillNeeded, tally, tooMany } from '../src/stages/recipe';
 import { dailyStage, dayKey, parseDaily } from '../src/stages/daily';
 
 /** A year of Daily Puzzles, starting on a fixed day. */
@@ -139,8 +141,67 @@ describe('stage layouts', () => {
     const ids = ALL_STAGES.map((s) => s.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(nextStage('flat-1')?.id).toBe('flat-2');
-    expect(nextStage('flat-6')?.id).toBe('fold-1');
+    expect(nextStage('flat-6')?.id).toBe('mirror-1');
+    expect(nextStage('mirror-7')?.id).toBe('count-1');
+    expect(nextStage('count-7')?.id).toBe('fold-1');
     expect(nextStage(ids[ids.length - 1]!)).toBeNull();
+  });
+});
+
+describe('mirror pictures', () => {
+  const stages = ALL_STAGES.filter((s) => s.goal.kind === 'pattern' && s.goal.mirror);
+
+  it('are the same on both sides, colours included', () => {
+    expect(stages.length).toBe(7);
+    for (const s of stages) {
+      const g = s.goal;
+      if (g.kind !== 'pattern') continue;
+      const look = (x: Slot, f: (p: XZ) => XZ): string => `${x.shape} ${x.color} ${x.pts.map((p) => key(f(p))).sort().join(' ')}`;
+      const flip = ([x, z]: XZ): XZ => (g.mirror === 'side' ? [-x, z] : [x, -z]);
+      expect(g.slots.map((x) => look(x, flip)).sort(), s.id).toEqual(g.slots.map((x) => look(x, (p) => p)).sort());
+    }
+  });
+
+  it('start with one half, and the tray has exactly the missing shapes', () => {
+    for (const s of stages) {
+      const g = s.goal;
+      if (g.kind !== 'pattern') continue;
+      const missing = g.slots.slice(g.given);
+      expect(missing.length, s.id).toBeGreaterThan(1);
+      expect([...new Set(missing.map((x) => x.shape))].sort(), s.id).toEqual([...(s.shapes ?? [])].sort());
+      // Nothing to add on the side that is already there.
+      for (const x of missing) for (const [px, pz] of x.pts) expect(g.mirror === 'side' ? px : pz, s.id).toBeGreaterThanOrEqual(-1e-9);
+    }
+  });
+});
+
+describe('counting pictures', () => {
+  const c = (...ids: ColorId[]): { color: ColorId }[] => ids.map((color) => ({ color }));
+
+  it('compares the table with the recipe', () => {
+    const picture = c('red', 'blue', 'red');
+    const empty = tally(picture, []);
+    expect(empty).toEqual([{ color: 'red', want: 2, have: 0 }, { color: 'blue', want: 1, have: 0 }]);
+    expect(exact(empty)).toBe(false);
+    expect(stillNeeded(empty)?.color).toBe('red');
+    expect(tooMany(empty)).toBeUndefined();
+    // Any order will do.
+    expect(exact(tally(picture, c('blue', 'red', 'red')))).toBe(true);
+    expect(tooMany(tally(picture, c('blue', 'blue', 'red')))?.color).toBe('blue');
+    // A colour that isn't asked for is one too many.
+    expect(tooMany(tally(picture, c('red', 'red', 'blue', 'green')))).toEqual({ color: 'green', want: 0, have: 1 });
+  });
+
+  it('grow from 3 tiles to 10, with the right shapes in the tray', () => {
+    const sizes: number[] = [];
+    for (const s of ALL_STAGES) {
+      const g = s.goal;
+      if (g.kind !== 'pattern' || !g.count) continue;
+      sizes.push(g.slots.length);
+      expect([...new Set(g.slots.map((x) => x.shape))].sort(), s.id).toEqual([...(s.shapes ?? [])].sort());
+      expect(tally(g.slots, []).length, s.id).toBeLessThanOrEqual(4);
+    }
+    expect(sizes).toEqual([3, 4, 5, 6, 6, 9, 10]);
   });
 });
 

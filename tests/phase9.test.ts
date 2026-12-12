@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LIMITS, LOOP } from '../src/config';
 import { Loop } from '../src/core/loop';
-import { cleanBuild } from '../src/storage/buildData';
+import { cleanBuild, isEmptyBuild } from '../src/storage/buildData';
 
 const tile = (id: number, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   id,
@@ -56,6 +56,21 @@ describe('loading saved builds safely', () => {
     expect(cleanBuild('hi')).toBeNull();
     expect(cleanBuild({ tiles: 'x' })).toBeNull();
     expect(cleanBuild({ tiles: [] })).toEqual({ tiles: [], connections: [] });
+  });
+
+  it('keeps characters and marble runs, and drops broken ones', () => {
+    const toys = [{ id: 1, k: 'dog', p: [1, 0, 2], yaw: 0.5 }];
+    const runs = [{ x: 0, z: 0, yaw: 0, pieces: [{ k: 'straight', c: 'red', f: false }, { k: 'loop', c: 'blue', f: true }] }];
+    const good = { tiles: [], connections: [], toys, runs };
+    expect(cleanBuild(JSON.parse(JSON.stringify(good)))).toEqual(good);
+    expect(isEmptyBuild(good as never)).toBe(false);
+    const bad = cleanBuild({
+      tiles: [],
+      toys: [null, 3, { id: 2, k: 'dragon', p: [0, 0, 0], yaw: 0 }, { id: 3, k: 'cat', p: [99, 0, 0], yaw: 0 }, { id: 4, k: 'cat', p: [0, 0, 0] }],
+      runs: [null, { x: 0, z: 0, yaw: 0, pieces: [{ k: 'straight', c: 'mud' }, null] }, { x: 500, z: 0, yaw: 0, pieces: [{ k: 'straight', c: 'red' }] }, { x: 0, z: 'a', yaw: 0, pieces: [] }],
+    });
+    expect(bad).toEqual({ tiles: [], connections: [] });
+    expect(isEmptyBuild(bad as never)).toBe(true);
   });
 });
 

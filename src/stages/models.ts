@@ -1,5 +1,5 @@
 /**
- * 3D models to build (Animal Builders): every piece is one tile at an exact
+ * 3D models to build (Animal Builders, Vehicle Builders): every piece is one tile at an exact
  * pose, shown as a see-through ghost. Pure maths (no Three.js), unit-tested.
  *
  * World frame: x right, y up, z towards the player. A piece maps the tile's
@@ -7,8 +7,9 @@
  * u × v). Pieces are listed in build order, bottom first, so a tapped tray
  * tile always lands somewhere it can be held.
  */
-import { SHAPES, TILE_THICKNESS, type ShapeId } from '../tiles/shapes';
+import { SHAPES, TILE_THICKNESS, WHEEL_RIDE, type ShapeId } from '../tiles/shapes';
 import type { ColorId } from '../tiles/palette';
+import { segmentsOf } from '../snap/edges';
 
 export type V3 = [number, number, number];
 
@@ -30,7 +31,7 @@ export const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[
 export const dist = (a: V3, b: V3): number => len(sub(a, b));
 
 /** Height of a lying tile's middle: models sit on the table. */
-const Y0 = TILE_THICKNESS / 2;
+export const Y0 = TILE_THICKNESS / 2;
 const H = Math.sqrt(3) / 2;
 const X: V3 = [1, 0, 0];
 const Y: V3 = [0, 1, 0];
@@ -45,6 +46,15 @@ export function pieceNormal(p: ModelPiece): V3 {
   return norm(cross(p.u, p.v));
 }
 
+/** How many magnetic edge segments two pieces share (a long edge has two). */
+export function joints(a: ModelPiece, b: ModelPiece): number {
+  const world = (p: ModelPiece): [V3, V3][] =>
+    segmentsOf(p.shape).map((s) => [add(p.pos, add(mul(p.u, s.a.x), mul(p.v, s.a.y))), add(p.pos, add(mul(p.u, s.b.x), mul(p.v, s.b.y)))]);
+  const near = (p: V3, q: V3): boolean => dist(p, q) < 0.05;
+  const sb = world(b);
+  return world(a).filter(([p, q]) => sb.some(([r, s]) => (near(p, r) && near(q, s)) || (near(p, s) && near(q, r)))).length;
+}
+
 /** Lying flat (on the table, or as a roof). */
 export function isFlatPiece(p: ModelPiece): boolean {
   return Math.abs(pieceNormal(p)[1]) > 0.85;
@@ -52,7 +62,13 @@ export function isFlatPiece(p: ModelPiece): boolean {
 
 /** Lying flat on the table itself: nothing has to hold it up. */
 export function onTable(p: ModelPiece): boolean {
+  if (p.shape === 'wheels') return true;
   return isFlatPiece(p) && p.pos[1] < 0.1;
+}
+
+/** Reaching down to the table: lying on it, or standing or leaning with an edge on it. */
+export function touchesTable(p: ModelPiece): boolean {
+  return onTable(p) || pieceCorners(p).some((c) => c[1] < 0.1);
 }
 
 // ---------- Building blocks ----------
@@ -91,7 +107,7 @@ function triOnEdge(color: ColorId, p: V3, q: V3, apex: V3): ModelPiece {
 }
 
 /** A square or rectangle face given its centre and two in-plane directions (u = short side). */
-function face(shape: ShapeId, color: ColorId, pos: V3, u: V3, v: V3): ModelPiece {
+export function face(shape: ShapeId, color: ColorId, pos: V3, u: V3, v: V3): ModelPiece {
   return { shape, color, pos, u: norm(u), v: norm(v) };
 }
 
@@ -231,5 +247,122 @@ export function elephant(): ModelPiece[] {
     face('rectangle', 'purple', [hx + 1.5 + GAP, Y0, 0], Z, X),
     flatTriangleFrom('purple', [hx, 0.5 + GAP], [0, 1]),
     flatTriangleFrom('purple', [hx, -0.5 - GAP], [0, -1]),
+  ];
+}
+
+// ---------- The vehicles ----------
+// Cars face right (+x). Everything on a wheel base starts at its height, W.
+const W = WHEEL_RIDE;
+
+/** A wheel base lying along x, centred at (x, 0). */
+const chassis = (color: ColorId, x: number): ModelPiece => ({ shape: 'wheels', color, pos: [x, W, 0], u: Z, v: X });
+
+/** A cabin (no floor: it stands on a wheel base) of side 1, centred at x: two sides, back, windscreen, roof. */
+function cabin(x: number, side: ColorId, glass: ColorId, roof: ColorId): ModelPiece[] {
+  const y = W + 0.5;
+  return [
+    face('square', side, [x, y, 0.5], X, Y),
+    face('square', side, [x, y, -0.5], X, Y),
+    face('square', side, [x - 0.5, y, 0], Z, Y),
+    face('square', glass, [x + 0.5, y, 0], Z, Y),
+    face('square', roof, [x, W + 1, 0], X, mul(Z, -1)),
+  ];
+}
+
+/** Two long sides and two ends standing on height `y0`, centred at x. */
+function longWalls(x: number, y0: number, side: ColorId, end: ColorId): ModelPiece[] {
+  const y = y0 + 0.5;
+  return [
+    face('rectangle', side, [x, y, 0.5], Y, X),
+    face('rectangle', side, [x, y, -0.5], Y, X),
+    face('square', end, [x - 1, y, 0], Z, Y),
+    face('square', end, [x + 1, y, 0], Z, Y),
+  ];
+}
+
+/** Two squares leaning together over the length x0..x0+1 at height y, closed by two triangles. */
+function tentOn(x0: number, y: number, sides: [ColorId, ColorId], ends: [ColorId, ColorId]): ModelPiece[] {
+  const end = (x: number, c: ColorId): ModelPiece => triOnEdge(c, [x, y, 0.5], [x, y, -0.5], [x, y + H, 0]);
+  return [
+    face('square', sides[0], [x0 + 0.5, y + H / 2, 0.25], X, [0, H, -0.5]),
+    face('square', sides[1], [x0 + 0.5, y + H / 2, -0.25], X, [0, H, 0.5]),
+    end(x0, ends[0]),
+    end(x0 + 1, ends[1]),
+  ];
+}
+
+/** 🚗 A wheel base with a cabin at the back. */
+export function car(): ModelPiece[] {
+  return [chassis('red', 0), ...cabin(-0.5, 'red', 'clear', 'red')];
+}
+
+/** 🚌 A long box on wheels. */
+export function bus(): ModelPiece[] {
+  return [chassis('orange', 0), ...longWalls(0, W, 'yellow', 'yellow'), face('rectangle', 'orange', [0, W + 1, 0], Z, X)];
+}
+
+/** ⛵ A flat hull, pointed at both ends, with a tent-shaped sail. */
+export function boat(): ModelPiece[] {
+  return [
+    face('rectangle', 'blue', [0, Y0, 0], Z, X),
+    flatTriangleFrom('blue', [1 + H, 0], [-1, 0]),
+    flatTriangleFrom('blue', [-1 - H, 0], [1, 0]),
+    ...tentOn(0, Y0, ['yellow', 'yellow'], ['red', 'red']),
+  ];
+}
+
+/** ✈️ Wings at the front, a tent-shaped tail at the back, and a pointed nose. */
+export function plane(): ModelPiece[] {
+  return [
+    chassis('blue', 0),
+    face('square', 'purple', [0.5, W, 1], X, mul(Z, -1)),
+    face('square', 'purple', [0.5, W, -1], X, mul(Z, -1)),
+    { ...flatTriangleFrom('red', [1 + H, 0], [-1, 0]), pos: [1 + H / 3, W, 0] },
+    ...tentOn(-1, W, ['blue', 'blue'], ['red', 'clear']),
+  ];
+}
+
+/** 🚌 Two long boxes on top of each other: a double-decker. */
+export function doubleDecker(): ModelPiece[] {
+  return [
+    chassis('red', 0),
+    ...longWalls(0, W, 'red', 'red'),
+    ...longWalls(0, W + 1, 'red', 'clear'),
+    face('rectangle', 'red', [0, W + 2, 0], Z, X),
+  ];
+}
+
+/** 🚀 Four long walls, a pointed top and four fins lying at its feet. */
+export function rocket(): ModelPiece[] {
+  const y = Y0 + 1;
+  const top = Y0 + 2;
+  const apex: V3 = [0, top + Math.SQRT1_2, 0];
+  const c = (x: number, z: number): V3 => [x, top, z];
+  const g = 0.5 + GAP;
+  return [
+    flat('square', 'blue', 0, 0),
+    face('rectangle', 'clear', [0, y, 0.5], X, Y),
+    face('rectangle', 'blue', [0.5, y, 0], Z, Y),
+    face('rectangle', 'clear', [0, y, -0.5], X, Y),
+    face('rectangle', 'blue', [-0.5, y, 0], Z, Y),
+    triOnEdge('red', c(-0.5, 0.5), c(0.5, 0.5), apex),
+    triOnEdge('red', c(0.5, 0.5), c(0.5, -0.5), apex),
+    triOnEdge('red', c(0.5, -0.5), c(-0.5, -0.5), apex),
+    triOnEdge('red', c(-0.5, -0.5), c(-0.5, 0.5), apex),
+    flatRight('orange', [-g, g], [-1, 0], [0, 1]),
+    flatRight('orange', [g, g], [1, 0], [0, 1]),
+    flatRight('orange', [-g, -g], [-1, 0], [0, -1]),
+    flatRight('orange', [g, -g], [1, 0], [0, -1]),
+  ];
+}
+
+/** 🚂 An engine with a cabin, pulling an open wagon (room for passengers). */
+export function train(): ModelPiece[] {
+  const x = 1.1 + GAP / 2;
+  return [
+    chassis('green', x),
+    ...cabin(x - 0.5, 'green', 'clear', 'red'),
+    chassis('blue', -x),
+    ...longWalls(-x, W, 'yellow', 'blue'),
   ];
 }

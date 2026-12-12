@@ -1,5 +1,5 @@
 import type { BuildSnapshot } from '../tiles/TileManager';
-import { cleanBuild } from './buildData';
+import { cleanBuild, isEmptyBuild } from './buildData';
 
 /** A saved build: the tiles and joins, plus a small picture of it. */
 export interface SavedBuild {
@@ -21,7 +21,7 @@ function toBuild(v: unknown): SavedBuild | null {
   // Only our own small JPEG pictures, never a link to somewhere else.
   if (!b.thumb.startsWith('data:image/')) return null;
   const build = cleanBuild(b.build);
-  return build && build.tiles.length ? { id: b.id, at: b.at, thumb: b.thumb, build } : null;
+  return build && !isEmptyBuild(build) ? { id: b.id, at: b.at, thumb: b.thumb, build } : null;
 }
 
 export function parseBuilds(raw: string | null): SavedBuild[] {

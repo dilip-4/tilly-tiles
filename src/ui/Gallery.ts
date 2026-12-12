@@ -1,3 +1,4 @@
+import { isEmptyBuild } from '../storage/buildData';
 import { t } from '../text';
 import { addBuild, loadBuilds, MAX_BUILDS, removeBuild, type SavedBuild } from '../storage/builds';
 import type { BuildSnapshot } from '../tiles/TileManager';
@@ -49,7 +50,7 @@ export class Gallery {
   /** Save the table now. */
   save(): boolean {
     const snap = this.host.snapshot();
-    if (!snap.tiles.length) return false;
+    if (isEmptyBuild(snap)) return false;
     const next = addBuild(this.list, snap, this.host.thumbnail());
     if (!next) {
       toast(this.host.ui, `📦 ${t('gallery.full')}`, 3000);

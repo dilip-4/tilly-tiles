@@ -133,6 +133,17 @@ export class CameraController {
   }
 
   /** Animate to a framing: angles, distance and what to look at. */
+  /** Glide sideways just enough that `p` is no further than `leash` from the middle of the view. */
+  follow(p: THREE.Vector3, leash: number): void {
+    const dx = p.x - this.goalTarget.x;
+    const dz = p.z - this.goalTarget.z;
+    const d = Math.hypot(dx, dz);
+    if (d <= leash) return;
+    this.goalTarget.x += dx * (1 - leash / d);
+    this.goalTarget.z += dz * (1 - leash / d);
+    this.clampTarget(this.goalTarget);
+  }
+
   look(theta: number, phi: number, radius: number, target: THREE.Vector3): void {
     this.velTheta = this.velPhi = 0;
     this.goalTarget.copy(target);

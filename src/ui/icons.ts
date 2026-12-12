@@ -13,6 +13,7 @@ export const ICONS = {
   // An arc arrow over a flat table.
   turnLeft: svg('<path d="M19.5 14.5c0-3.6-3.4-6.5-7.5-6.5S4.5 10.9 4.5 14.5"/><path d="M1.8 11.6 4.5 14.8l3.3-2.6"/><path d="M5 19.5h14"/>'),
   turnRight: svg('<path d="M4.5 14.5c0-3.6 3.4-6.5 7.5-6.5s7.5 2.9 7.5 6.5"/><path d="M22.2 11.6 19.5 14.8l-3.3-2.6"/><path d="M5 19.5h14"/>'),
+  more: svg('<circle cx="5" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="19" cy="12" r="1.7" fill="currentColor"/>'),
   focus: svg('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
   unfocus: svg('<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>'),
 } as const;
@@ -28,6 +29,7 @@ export const ADVENTURE_ICONS = {
 } as const;
 
 export const ACTION_ICONS = {
+  go: svg('<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>'),
   rotate: svg('<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v5h5"/>'),
   flip: svg('<path d="M12 3v18" stroke-dasharray="2 2.5"/><path d="M9 7 4 17h5z"/><path d="M15 7l5 10h-5z" fill="currentColor"/>'),
   stand: svg('<path d="M3 20h18"/><rect x="8" y="5" width="8" height="12" rx="1.2"/><path d="M5 9l-1.5 2M19 9l1.5 2"/>'),

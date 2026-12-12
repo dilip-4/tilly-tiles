@@ -88,6 +88,18 @@ export function centered(slots: Slot[], dx = 0, dz = 0): Slot[] {
   return slots.map((s) => ({ ...s, pts: s.pts.map(([x, z]) => [x - ox, z - oz] as XZ) }));
 }
 
+/**
+ * A picture that is the same on both sides of a line: `given` is already on the
+ * table, and its reflection is what the child adds. `middle` pieces sit on the
+ * line and are given too. 'side' mirrors left to right (line at x = 0),
+ * 'water' mirrors top to bottom (line at y = 0). Given pieces come first.
+ */
+export function mirrored(across: 'side' | 'water', given: Slot[], middle: Slot[] = []): { slots: Slot[]; given: number } {
+  const flip = ([x, z]: XZ): XZ => (across === 'side' ? [0 - x, z] : [x, 0 - z]);
+  const half = given.map((s) => ({ ...s, pts: s.pts.map(flip) }));
+  return { slots: [...given, ...middle, ...half], given: given.length + middle.length };
+}
+
 /** Size of a group of slots (width along x, depth along z). */
 export function extent(slots: Slot[]): { w: number; d: number } {
   let minX = Infinity;

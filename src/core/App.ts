@@ -4,7 +4,7 @@ import { SunHandle } from '../interaction/SunHandle';
 import { AudioEngine } from '../audio/AudioEngine';
 import { Haptics, SoundDirector } from '../audio/SoundDirector';
 import { DeviceShake, deviceShakeSupported } from '../interaction/DeviceShake';
-import { t as tr } from '../text';
+import { t as tr, type Key } from '../text';
 import { SettingsScreen } from '../ui/SettingsScreen';
 import { BreakTimer, Speech } from '../audio/Speech';
 import { Gallery } from '../ui/Gallery';
@@ -21,12 +21,13 @@ import { SnapGhost } from '../interaction/SnapGhost';
 import { Snapper, type ScreenProjector } from '../snap/Snapper';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { HoldButton } from '../ui/HoldButton';
+import { MorePanel } from '../ui/MorePanel';
 import { Emitter, type AppEvents } from './events';
 import { History } from './History';
 import type { BuildSnapshot } from '../tiles/TileManager';
 import { FLAT, TileManager } from '../tiles/TileManager';
 import type { Tile } from '../tiles/Tile';
-import type { ShapeId } from '../tiles/shapes';
+import { SHAPES, restHeight, type ShapeId } from '../tiles/shapes';
 import type { ColorId } from '../tiles/palette';
 import { Tray } from '../ui/Tray';
 import { TileActions, type TileAction } from '../ui/TileActions';
@@ -35,6 +36,12 @@ import { hideToast, toast } from '../ui/toast';
 import { ICONS, Toolbar } from '../ui/Toolbar';
 import { ACTION_ICONS, ADVENTURE_ICONS } from '../ui/icons';
 import { Adventure } from '../stages/Adventure';
+import { FIGURES } from '../toys/figureKinds';
+import { MarbleRuns, type TrackPart } from '../toys/MarbleRuns';
+import { figurePictures } from '../toys/pictures';
+import { ToyDrag } from '../toys/ToyDrag';
+import { Toys, type Toy, type ToyKind } from '../toys/Toys';
+import { MARBLE_RADIUS, isTrack, middleOf, startFor, type TrackKind } from '../toys/track';
 import { FpsMeter } from './fps';
 import { Loop } from './loop';
 import {
@@ -48,7 +55,6 @@ import {
 } from './quality';
 import { Stage } from './stage';
 
-const FLAT_Y = TileManager.restHeightFlat();
 const QUALITY_CYCLE: QualitySetting[] = ['auto', 'low', 'medium', 'high'];
 const BADGE: Record<QualitySetting, string> = { auto: 'A', low: 'L', medium: 'M', high: 'H' };
 const LIGHT_BADGE: Record<LightModeId, string> = { daylight: '☀', evening: '☾', lightTable: '▢' };
@@ -74,6 +80,9 @@ export class App {
   private readonly debug: DebugPanel;
   readonly tiles: TileManager;
   readonly drag: TileDragController;
+  readonly toys: Toys;
+  readonly runs: MarbleRuns;
+  readonly toyDrag: ToyDrag;
   private readonly tray: Tray;
   private readonly actions: TileActions;
   private focus = false;
@@ -82,6 +91,9 @@ export class App {
   private turnHintAt = -Infinity;
   private readonly bin: Bin;
   private selected: Tile | null = null;
+  /** The car the view is following. */
+  private car: Tile | null = null;
+  private marble: Toy | null = null;
   private readonly tmpV = new THREE.Vector3();
   readonly events = new Emitter<AppEvents>();
   readonly snapper: Snapper;
@@ -107,6 +119,7 @@ export class App {
   private shownCount = -1;
   private cameraMark = new THREE.Vector3();
   private soundBar!: Toolbar;
+  private more!: MorePanel;
   /** Closed shapes already cheered for (by sorted tile ids), so each gets one party. */
   private readonly celebrated = new Set<string>();
   private readonly focusBox = new THREE.Box3();
@@ -143,7 +156,12 @@ export class App {
     this.counter.className = 'tile-count';
     this.counter.setAttribute('aria-live', 'polite');
     ui.appendChild(this.counter);
-    this.tray = new Tray(ui, (shape, color, e) => this.spawnFromTray(shape, color, e));
+    this.tray = new Tray(
+      ui,
+      (shape, color, e) => this.spawnFromTray(shape, color, e),
+      (kind, color, e) => this.spawnToy(kind, color, e),
+    );
+    this.tray.setPictures(figurePictures());
     this.actions = new TileActions(ui, (a) => this.onTileAction(a));
     this.snapper = new Snapper(() => this.tiles.all(), this.tiles.graph);
     this.ghost = new SnapGhost(this.stage.scene, this.tiles.lib);
@@ -158,7 +176,12 @@ export class App {
     // The sun is checked before tiles, so it can be grabbed even in front of a build.
     this.input.addClaimant(this.sunHandle);
     this.physics = new PhysicsWorld(this.tiles, this.snapper, this.events);
-    this.loop.onFixed(() => this.physics.step());
+    this.toys = new Toys(this.stage.scene, this.physics);
+    this.runs = new MarbleRuns(this.stage.scene, this.physics);
+    this.loop.onFixed(() => {
+      this.physics.step();
+      for (const t of this.toys.step()) this.toys.remove(t);
+    });
     this.effects = new Effects(this.stage.scene);
     this.sound = new SoundDirector(this.audio, this.haptics, this.events, this.tiles, this.physics, ui);
     this.applySettings(this.settings);
@@ -167,16 +190,42 @@ export class App {
       onHighlight: (ids) => this.highlight(ids),
       binRect: () => this.bin.rect(),
       trayRect: () => this.tray.el.getBoundingClientRect(),
-      onSelect: (t) => this.select(t),
+      // Shadow tiles have no buttons: a tap turns them.
+      onSelect: (t) => this.select(this.adventure.puppets ? null : t),
       onDragState: (active, hot) => this.bin.setState(active, hot),
       dropPointForTap: () => this.freeSpotNear(this.camera.target),
       beginChange: () => this.beginChange(),
       endChange: () => this.endChange(),
       onTapAction: (t, action) => {
+        if (this.adventure.puppets) {
+          this.beginChange();
+          for (let i = action === 'flip' ? 2 : 1; i > 0; i--) this.adventure.turnPuppet(t);
+          this.endChange();
+          return;
+        }
         this.select(t);
         this.onTileAction(action);
       },
     });
+    this.toyDrag = new ToyDrag(this.stage.camera, canvas, this.toys, this.runs, this.tiles, this.projector(), {
+      binRect: () => this.bin.rect(),
+      trayRect: () => this.tray.el.getBoundingClientRect(),
+      onDragState: (active, hot) => this.bin.setState(active, hot),
+      beginChange: () => this.beginChange(),
+      endChange: () => this.endChange(),
+      onTouch: () => this.select(null),
+      onTapToy: (t) => this.tapToy(t),
+      onTapTrack: (part) => this.tapTrack(part),
+      onTrayTapToy: (t) => this.placeTappedToy(t),
+      onTrayTapTrack: (part) => this.placeTappedTrack(part),
+      onPickup: (at) => this.audio.play('pickup', { position: at }),
+      onDrop: (at) => this.audio.play('drop', { position: at }),
+      onJoin: (at) => this.joined(at),
+      onTrash: (at) => this.audio.play('trash', { position: at }),
+      standAt: (t, feet) => this.standAt(t, feet),
+    });
+    // Before tiles: a character can be picked up through a see-through wall.
+    this.input.addClaimant(this.toyDrag);
     this.input.addClaimant(this.drag);
     this.input.onEmptyTap = () => this.select(null);
     window.addEventListener('keydown', (e) => this.onKey(e));
@@ -186,18 +235,19 @@ export class App {
       { id: 'focus', icon: ICONS.focus, label: 'Hide buttons', toggle: true, onPress: () => this.setFocus(!this.focus) },
       { id: 'turnLeft', icon: ICONS.turnLeft, label: 'Turn the table left', onPress: () => this.turnTable(1) },
       { id: 'turnRight', icon: ICONS.turnRight, label: 'Turn the table right', onPress: () => this.turnTable(-1) },
-      { id: 'reset', icon: ICONS.home, label: 'Reset view', onPress: () => this.camera.setView('reset') },
+      { id: 'reset', icon: ICONS.home, label: 'Reset view', onPress: () => this.camera.setView('reset', this.homeSpot()) },
       { id: 'top', icon: ICONS.top, label: 'Top view', onPress: () => this.camera.setView('top') },
       { id: 'front', icon: ICONS.front, label: 'Front view', onPress: () => this.camera.setView('front') },
       { id: 'spin', icon: ICONS.spin, label: 'Showcase spin', toggle: true, onPress: () => this.setAutoRotate(!this.camera.autoRotate) },
       { id: 'light', icon: ICONS.light, label: 'Light mode', onPress: () => this.cycleLightMode() },
       { id: 'sun', icon: ICONS.sun, label: 'Move the sun', toggle: true, onPress: () => this.toggleSunHandle() },
       { id: 'quality', icon: ICONS.quality, label: 'Graphics quality', onPress: () => this.cycleQuality() },
+      { id: 'more', icon: ICONS.more, label: 'More buttons', toggle: true, onPress: () => this.more.toggle() },
     ]);
     this.views.setBadge('quality', BADGE[this.qualitySetting]);
     this.input.onIgnoredDrag = () => {
       // Only when nothing else is going on, and not over and over.
-      if (this.drag.dragging) return;
+      if (this.dragging) return;
       const now = performance.now();
       if (now - this.turnHintAt < 20000) return;
       this.turnHintAt = now;
@@ -218,21 +268,48 @@ export class App {
       { id: 'quake', icon: ACTION_ICONS.quake, label: 'Quake!', onPress: () => this.quake() },
       { id: 'builds', icon: ACTION_ICONS.builds, label: 'My builds', onPress: () => this.gallery.open() },
     ]);
-    new HoldButton(this.historyBar.el, ACTION_ICONS.clear, 'Clear all (hold)', 1000, () => this.clearAll(), () => {
+    const clear = (): void => {
+      this.more.close();
+      this.clearAll();
+    };
+    const clearBtn = new HoldButton(this.historyBar.el, ACTION_ICONS.clear, 'Clear all (hold)', 1000, clear, () => {
       // Without the child lock a tap is enough.
       if (this.settings.childLock) toast(this.ui, tr('toast.holdClear'));
-      else this.clearAll();
+      else clear();
     });
     this.soundBar = new Toolbar(this.historyBar.el, 'inline', [
       { id: 'sound', icon: this.settings.sound ? ACTION_ICONS.sound : ACTION_ICONS.muted, label: 'Sound', onPress: () => this.changeSettings({ ...this.settings, sound: !this.settings.sound }) },
     ]);
-    new HoldButton(this.views.el, ACTION_ICONS.gear, 'Grown-ups (hold)', 1200, () => this.openSettings(), () => {
+    const gearBtn = new HoldButton(this.views.el, ACTION_ICONS.gear, 'Grown-ups (hold)', 1200, () => this.openSettings(), () => {
       if (this.settings.childLock) toast(this.ui, `⚙️ ${tr('settings.gate')}`);
       else this.openSettings();
     });
+    const bar = (b: Toolbar, id: string): HTMLElement | null => b.el.querySelector<HTMLElement>(`[data-id="${id}"]`);
+    this.more = new MorePanel(
+      ui,
+      [
+        { el: bar(this.historyBar, 'builds'), label: 'My builds' },
+        { el: bar(this.historyBar, 'crash'), label: 'Crash' },
+        { el: bar(this.historyBar, 'quake'), label: 'Quake' },
+        { el: bar(this.historyBar, 'redo'), label: 'Redo', keepOpen: true },
+        { el: bar(this.views, 'top'), label: 'From top' },
+        { el: bar(this.views, 'front'), label: 'From front' },
+        { el: bar(this.views, 'spin'), label: 'Spin' },
+        { el: bar(this.views, 'light'), label: 'Light', keepOpen: true },
+        { el: bar(this.views, 'sun'), label: 'Move sun' },
+        { el: bar(this.soundBar, 'sound'), label: 'Sound', keepOpen: true },
+        { el: bar(this.views, 'quality'), label: 'Graphics', keepOpen: true },
+        { el: clearBtn.el, label: 'Clear all' },
+        { el: gearBtn.el, label: 'Grown-ups' },
+      ],
+      (open) => {
+        this.views.setPressed('more', open);
+        if (open) this.select(null);
+      },
+    );
     this.gallery = new Gallery({
       ui,
-      snapshot: () => this.tiles.snapshot(),
+      snapshot: () => this.snapshot(),
       thumbnail: () => this.thumbnail(),
       load: (b) => {
         // Saved builds open in free play.
@@ -268,7 +345,10 @@ export class App {
       quality: () => this.qualitySetting,
       setQuality: (q) => this.setQuality(q),
       setShake: (on) => this.deviceShake.enable(on),
-      replayTutorial: () => this.tutorial.start(),
+      replayTutorial: () => {
+        this.tray.setTab('tiles');
+        this.tutorial.start();
+      },
       resetStars: () => this.adventure.resetProgress(),
       vibrationSupported: typeof navigator.vibrate === 'function',
       shakeSupported: deviceShakeSupported(),
@@ -295,22 +375,34 @@ export class App {
       audio: this.audio,
       haptics: this.haptics,
       effects: this.effects,
-      isDragging: () => this.drag.dragging,
+      isDragging: () => this.dragging,
       quake: () => this.quake(),
+      pin: (ids) => this.physics.pin(ids),
+      setPuppets: (on) => {
+        this.drag.puppets = on;
+        this.physics.magnets = !on;
+        // The room light shines the same way as the lamp, so there is only one shadow to look at.
+        if (on) this.stage.setSunAngles(Math.PI / 2, 0.45);
+      },
+      driveAll: () => {
+        for (const t of this.tiles.all()) if (t.shape === 'wheels') this.physics.drive(t.id);
+      },
       connect: (t, silent) => this.drag.connectCoincident(t, 0.6, silent),
       select: (t) => this.select(t),
       loadBuild: (s) => this.loadBuild(s),
-      snapshot: () => this.tiles.snapshot(),
+      snapshot: () => this.snapshot(),
       setTray: (shapes, color) => {
         this.tray.setShapes(shapes);
         if (color) this.tray.setColor(color);
       },
       flashPiece: (shape) => this.tray.flashPiece(shape),
       setTrayColor: (c) => this.tray.setColor(c),
+      trayTop: () => this.tray.el.offsetTop,
       look: (theta, phi, radius, target) => this.camera.look(theta, phi, radius, target),
       lightMode: () => this.stage.lightMode,
       setLightMode: (id) => this.setLightMode(id, false),
       flashTiles: (ids) => this.flashTiles(ids),
+      say: (text) => this.speech.say(text),
       setScreenOpen: (open) => {
         ui.classList.toggle('screen-open', open);
         if (open) this.select(null);
@@ -344,7 +436,10 @@ export class App {
     if (this.input.claimed) return;
     this.beginChange();
     const p = this.floorPointAt(e.clientX, e.clientY) ?? this.camera.target.clone();
-    const t = this.tiles.add(shape, color, new THREE.Vector3(p.x, FLAT_Y, p.z), FLAT);
+    // In a shadow stage tiles are always standing up.
+    const up = this.adventure.puppets;
+    const y = up ? -Math.min(...SHAPES[shape].polygon.map((q) => q.y)) : restHeight(shape);
+    const t = this.tiles.add(shape, color, new THREE.Vector3(p.x, y, p.z), up ? new THREE.Quaternion() : FLAT);
     if (!t) return;
     if (!this.input.beginExternal(this.drag, e.pointerId)) {
       this.tiles.remove(t);
@@ -352,7 +447,142 @@ export class App {
     }
     this.drag.beginFromTray(t, e);
     this.events.emit('spawn', { tileId: t.id, position: t.targetPos.clone() });
-    this.speech.sayTile(color, shape);
+    // In a counting stage the count is said instead.
+    if (!this.adventure.counting) this.speech.sayTile(color, shape);
+  }
+
+  // ---------- Characters and marble runs ----------
+
+  /** A heading along the screen, left to right (so a new run goes downhill to the right). */
+  private rightward(): number {
+    const r = this.tmpV.setFromMatrixColumn(this.stage.camera.matrixWorld, 0);
+    return Math.atan2(r.z, r.x);
+  }
+
+  private facingCamera(p: THREE.Vector3): number {
+    return Math.atan2(this.stage.camera.position.x - p.x, this.stage.camera.position.z - p.z);
+  }
+
+  private spawnToy(kind: ToyKind | TrackKind, color: ColorId, e: PointerEvent): void {
+    if (this.input.claimed) return;
+    const track = isTrack(kind);
+    if (track && this.runs.count >= LIMITS.maxTrack) {
+      toast(this.ui, tr('toast.allTrack', { x: LIMITS.maxTrack }));
+      return;
+    }
+    if (!track && kind !== 'marble' && this.toys.figures().length >= LIMITS.maxFigures) {
+      toast(this.ui, tr('toast.allFriends', { x: LIMITS.maxFigures }));
+      return;
+    }
+    if (!this.input.beginExternal(this.toyDrag, e.pointerId)) return;
+    this.select(null);
+    this.beginChange();
+    const at = this.floorPointAt(e.clientX, e.clientY) ?? this.camera.target.clone();
+    this.audio.play('pop', { position: at });
+    this.speech.say(tr((track ? `track.${kind}` : `toy.${kind}`) as Key));
+    if (track) this.toyDrag.beginFromTray({ part: this.runs.make(kind, color) }, this.rightward(), e);
+    else {
+      const old = this.toys.marbles();
+      if (kind === 'marble' && old.length >= LIMITS.maxMarbles && old[0]) this.toys.remove(old[0]);
+      this.toyDrag.beginFromTray({ toy: this.toys.add(kind, color, at, this.facingCamera(at)) }, 0, e);
+    }
+  }
+
+  /** The nearest clear spot to stand: not half inside a wall or on another friend. */
+  private standAt(t: Toy, feet: THREE.Vector3): THREE.Vector3 {
+    if (t.kind === 'marble') return feet;
+    const { radius, height } = FIGURES[t.kind];
+    for (const r of [0, 0.1, 0.2, 0.3, 0.42, 0.55, 0.7, 0.9]) {
+      for (let k = 0; k < (r ? 12 : 1); k++) {
+        const a = (k / 12) * Math.PI * 2;
+        const p = feet.clone().add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
+        if (this.physics.isClear(p, radius, height, t.body)) return p;
+      }
+    }
+    return feet;
+  }
+
+  private placeTappedToy(t: Toy): void {
+    if (t.kind === 'marble') {
+      this.launch(t);
+      return;
+    }
+    this.toys.place(t, this.standAt(t, this.freeSpotNear(this.camera.target, 0.8)));
+    this.toys.hop(t, this.facingCamera(t.pos));
+  }
+
+  /** A marble goes to the top of the longest run. */
+  private launch(t: Toy): void {
+    const run = this.runs.longest();
+    if (run) this.toys.place(t, this.runs.top(run));
+    else {
+      this.toys.place(t, this.freeSpotNear(this.camera.target).setY(1.2));
+      toast(this.ui, tr('toast.needTrack'), 3200);
+    }
+    t.rolling = true;
+    this.marble = t;
+  }
+
+  /** A tapped piece goes on the end of the longest run, where it has the most room. */
+  private placeTappedTrack(part: TrackPart): void {
+    const j = this.runs.bestJoin(part);
+    if (j) {
+      this.runs.join(part, j);
+      this.joined(part.object.position.clone());
+      this.camera.follow(this.runs.middleOfPart(part), 1);
+      return;
+    }
+    const p = this.freeSpotNear(this.camera.target);
+    const mid = middleOf(part.k, part.f);
+    this.runs.addRun(part, startFor({ x: p.x, z: p.z, yaw: this.rightward() + mid.yaw }, mid));
+  }
+
+  private joined(at: THREE.Vector3): void {
+    this.audio.play('snap', { position: at, strength: 0.6 });
+    this.effects.sparkle(at.clone().setY(at.y + 0.2), new THREE.Color('#ffd21c'));
+    this.haptics.buzz(12, 0);
+  }
+
+  private tapToy(t: Toy): void {
+    this.audio.play('pop', { position: t.pos.clone() });
+    this.speech.say(tr(`toy.${t.kind}`));
+    if (t.kind === 'marble') this.launch(t);
+    else this.toys.hop(t, this.facingCamera(t.pos));
+  }
+
+  /** Tap a bend to turn it the other way, a lone slide to turn it round. */
+  private tapTrack(part: TrackPart): void {
+    this.beginChange();
+    const at = part.object.position.clone();
+    const run = this.runs.find(part)?.run;
+    if (part.k === 'straight') {
+      // A slide on its own turns. In a run nothing moves, or everything would.
+      if (run?.parts.length === 1) this.runs.turn(run, Math.PI / 4);
+      else {
+        this.audio.play('pop', { position: at });
+        this.endChange();
+        return;
+      }
+    } else if (!this.runs.bend(part)) {
+      this.audio.play('bloop');
+      this.endChange();
+      return;
+    }
+    this.events.emit('turn', { position: at });
+    this.endChange();
+  }
+
+  /** A marble that reaches the end of a run gets a little cheer. */
+  private cheerMarbles(): void {
+    const rolling = this.toys.marbles().filter((t) => t.rolling && !t.held && t.pos.y < MARBLE_RADIUS + 0.12);
+    if (!rolling.length) return;
+    const ends = this.runs.exits();
+    for (const t of rolling) {
+      if (!ends.some((e) => Math.hypot(e.x - t.pos.x, e.z - t.pos.z) < 0.4)) continue;
+      t.rolling = false;
+      this.audio.play('chime', { freq: 783.99, strength: 0.8, position: t.pos.clone() });
+      this.effects.sparkle(t.pos.clone().setY(0.4), new THREE.Color('#ffd21c'), 20);
+    }
   }
 
   /** A small picture of the table, for My builds. */
@@ -409,11 +639,11 @@ export class App {
   }
 
   private openSettings(): void {
+    this.more.close();
     this.select(null);
     this.settingsScreen.open(this.settings);
   }
 
-  /** A setting changed (settings screen or the sound button). */
   /** The turn buttons: an eighth of a turn each press. */
   private turnTable(dir: 1 | -1): void {
     this.setAutoRotate(false);
@@ -449,15 +679,11 @@ export class App {
     }
   }
 
+  /** A setting changed (settings screen or the sound button). */
   private changeSettings(s: Settings): void {
     this.applySettings(s);
     saveSettings(s);
-    const b = this.soundBar.el.querySelector<HTMLButtonElement>('[data-id="sound"]');
-    if (b) {
-      const badge = b.querySelector('.badge');
-      b.innerHTML = s.sound ? ACTION_ICONS.sound : ACTION_ICONS.muted;
-      if (badge) b.appendChild(badge);
-    }
+    this.soundBar.setIcon('sound', s.sound ? ACTION_ICONS.sound : ACTION_ICONS.muted);
   }
 
   private applySettings(s: Settings): void {
@@ -510,13 +736,13 @@ export class App {
   }
 
   /** A spot near `c` not covered by another tile (spiral search). */
-  private freeSpotNear(c: THREE.Vector3): THREE.Vector3 {
-    const taken = this.tiles.all().map((t) => t.targetPos);
+  private freeSpotNear(c: THREE.Vector3, gap = 1.3): THREE.Vector3 {
+    const taken = [...this.tiles.all().map((t) => t.targetPos), ...this.toys.all().map((t) => t.pos), ...this.runs.runs.flatMap((r) => r.parts.map((q) => q.object.position))];
     for (let i = 0; i < 60; i++) {
       const a = i * 2.4;
-      const r = i === 0 ? 0 : 0.9 + Math.sqrt(i) * 0.7;
+      const r = i === 0 ? 0 : (0.9 + Math.sqrt(i) * 0.7) * (gap / 1.3);
       const p = new THREE.Vector3(c.x + Math.cos(a) * r, 0, c.z + Math.sin(a) * r);
-      if (taken.every((q) => Math.hypot(q.x - p.x, q.z - p.z) > 1.3)) return p;
+      if (taken.every((q) => Math.hypot(q.x - p.x, q.z - p.z) > gap)) return p;
     }
     return new THREE.Vector3(c.x, 0, c.z);
   }
@@ -538,14 +764,37 @@ export class App {
     };
   }
 
-  private beginChange(): void {
-    this.pendingBefore ??= this.tiles.snapshot();
+  private get dragging(): boolean {
+    return this.drag.dragging || this.toyDrag.dragging;
   }
 
-  private endChange(): void {
+  private get isEmpty(): boolean {
+    return this.tiles.count === 0 && this.runs.count === 0 && this.toys.all().length === 0;
+  }
+
+  /** Everything on the table that is kept: tiles, characters and marble runs. */
+  private snapshot(): BuildSnapshot {
+    const s = this.tiles.snapshot();
+    const toys = this.toys.snapshot();
+    const runs = this.runs.snapshot();
+    return { ...s, ...(toys.length ? { toys } : {}), ...(runs.length ? { runs } : {}) };
+  }
+
+  private restore(s: BuildSnapshot): void {
+    this.tiles.restore(s);
+    this.toys.restore(s.toys ?? []);
+    this.runs.restore(s.runs ?? []);
+  }
+
+  private beginChange(): void {
+    this.pendingBefore ??= this.snapshot();
+  }
+
+  /** `force`: record it even though nothing has moved yet (a car that is about to). */
+  private endChange(force = false): void {
     const before = this.pendingBefore;
     this.pendingBefore = null;
-    if (before && JSON.stringify(before) !== JSON.stringify(this.tiles.snapshot())) {
+    if (before && (force || JSON.stringify(before) !== JSON.stringify(this.snapshot()))) {
       this.history.push(before);
       this.emitHistory();
     }
@@ -562,19 +811,21 @@ export class App {
   }
 
   crash(): void {
-    if (this.drag.dragging || this.tiles.count === 0) return;
+    if (this.dragging || this.isEmpty) return;
     this.select(null);
     this.beginChange();
     this.events.emit('crash', { position: this.camera.target.clone() });
     this.physics.crash();
-    this.endChange();
+    // Loose tiles haven't moved yet, but they are about to.
+    this.endChange(true);
   }
 
   /** Swap in a whole build (stages, free play): no undo across it. */
   private loadBuild(s: BuildSnapshot): void {
     this.select(null);
     this.highlight([]);
-    this.tiles.restore(s);
+    this.toys.clearMarbles();
+    this.restore(s);
     this.history.clear();
     this.pendingBefore = null;
     this.celebrated.clear();
@@ -591,12 +842,12 @@ export class App {
 
   private readonly deviceShake = new DeviceShake(
     () => this.quake(),
-    () => this.drag.dragging || this.adventure.mode === 'home' || this.adventure.mode === 'map',
+    () => this.dragging || this.adventure.mode === 'home' || this.adventure.mode === 'map',
   );
 
   /** Shake the table: builds have to ride it out. */
   quake(strength = this.adventure.quakeStrength ?? QUAKE.defaultStrength): void {
-    if (this.drag.dragging || this.physics.quaking || this.tiles.count === 0) return;
+    if (this.dragging || this.physics.quaking || this.isEmpty) return;
     this.select(null);
     this.beginChange();
     this.physics.quake(strength, QUAKE.duration);
@@ -606,42 +857,53 @@ export class App {
   }
 
   clearAll(): void {
-    if (this.drag.dragging || this.tiles.count === 0) return;
+    if (this.dragging || this.isEmpty) return;
     this.select(null);
     this.beginChange();
     for (const t of this.tiles.all()) this.tiles.remove(t);
+    this.toys.restore([]);
+    this.toys.clearMarbles();
+    this.runs.restore([]);
     this.endChange();
   }
 
   undo(): void {
-    if (this.drag.dragging) return;
-    const s = this.history.undo(this.tiles.snapshot());
+    if (this.dragging) return;
+    const s = this.history.undo(this.snapshot());
     if (!s) return;
     this.select(null);
-    this.tiles.restore(s);
+    this.restore(s);
+    this.showBuild();
     this.emitHistory();
   }
 
   redo(): void {
-    if (this.drag.dragging) return;
-    const s = this.history.redo(this.tiles.snapshot());
+    if (this.dragging) return;
+    const s = this.history.redo(this.snapshot());
     if (!s) return;
     this.select(null);
-    this.tiles.restore(s);
+    this.restore(s);
+    this.showBuild();
     this.emitHistory();
   }
 
   private select(t: Tile | null): void {
     if (this.selected && this.selected !== t) this.selected.setSelected(false);
-    if (t && t !== this.selected) this.speech.sayTile(t.color, t.shape);
+    if (t && t !== this.selected && !this.adventure.counting) this.speech.sayTile(t.color, t.shape);
     this.selected = t;
     t?.setSelected(true);
+    // Stages drive off by themselves once they are finished.
+    this.actions.setGo(!!t && this.adventure?.mode === 'free' && this.physics.wheelsOf(t.id).length > 0);
     if (!t) this.actions.hide();
   }
 
   private onTileAction(a: TileAction): void {
     const t = this.selected;
     if (!t || t.removing) return;
+    if (a === 'go') {
+      this.go(t);
+      return;
+    }
     this.beginChange();
     switch (a) {
       case 'rotate':
@@ -677,6 +939,16 @@ export class App {
         break;
     }
     this.endChange();
+  }
+
+  /** Drive a build on wheels across the table. */
+  private go(t: Tile): void {
+    this.beginChange();
+    if (this.physics.drive(t.id)) {
+      this.audio.play('pop', { position: t.targetPos.clone() });
+      this.select(null);
+    }
+    this.endChange(true);
   }
 
   private onKey(e: KeyboardEvent): void {
@@ -741,10 +1013,32 @@ export class App {
     this.views.setPressed('spin', on);
   }
 
-  /** Bounds of all tiles (what can throw coloured shadows), padded by a tile. */
+  /** Where things are on the table (tiles, characters, marble runs). */
+  private spots(): THREE.Vector3[] {
+    return [...this.tiles.all().map((t) => t.targetPos), ...this.toys.figures().map((t) => t.pos), ...this.runs.runs.flatMap((r) => r.parts.map((p) => p.object.position))];
+  }
+
+  /** Home looks at the middle of the table, unless everything is somewhere else. */
+  private homeSpot(): THREE.Vector3 | undefined {
+    const all = this.spots();
+    if (!all.length || all.some((p) => Math.hypot(p.x, p.z) < 4)) return undefined;
+    const mid = all.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(all.length);
+    return mid.setY(this.camera.target.y);
+  }
+
+  /** After an undo: if nothing on the table is in view any more, glide to the nearest thing. */
+  private showBuild(): void {
+    const at = this.camera.target;
+    const near = this.spots().sort((a, b) => a.distanceToSquared(at) - b.distanceToSquared(at))[0];
+    if (near) this.camera.follow(near, 1);
+  }
+
+  /** Bounds of everything that can throw a shadow on the table, padded by a tile. */
   private tileBounds(): THREE.Box3 | null {
     const b = this.focusBox.makeEmpty();
     for (const t of this.tiles.all()) b.expandByPoint(t.object.position);
+    for (const t of this.toys.all()) b.expandByPoint(t.mesh.position);
+    for (const r of this.runs.runs) for (const p of r.parts) b.expandByPoint(p.object.position);
     if (b.isEmpty()) return null;
     return b.expandByScalar(1);
   }
@@ -805,11 +1099,26 @@ export class App {
 
   private resize(): void {
     this.stage.resize(this.canvas.clientWidth, this.canvas.clientHeight);
+    this.adventure?.refit();
   }
 
   private frame(dt: number, alpha: number): void {
     this.elapsed += dt;
     this.fps.update(dt);
+    // Never lose sight of a car that drives off.
+    const driving = this.physics.leader;
+    if (driving) this.car = driving;
+    if (this.car) {
+      this.camera.follow(this.car.targetPos, 0.8);
+      // It rolls on for a moment after the push.
+      if (!driving && (this.car.removing || this.dragging || this.car.targetPos.distanceTo(this.car.prevPos) < 0.003)) this.car = null;
+    }
+    // …or of a marble on its way down.
+    const m = this.marble;
+    if (m) {
+      if (!m.rolling || this.toyDrag.dragging || !this.toys.all().includes(m)) this.marble = null;
+      else this.camera.follow(m.pos, 1.4);
+    }
     this.camera.update(dt);
     // Quake: the camera rides the shaking table a little.
     const qo = this.physics.quakeOffset;
@@ -819,6 +1128,9 @@ export class App {
     }
     this.drag.update();
     this.tiles.update(dt, alpha);
+    this.toys.update(dt, alpha);
+    this.runs.update(dt);
+    this.cheerMarbles();
     this.ghost.update(dt);
     this.sunHandle.update(dt);
     this.effects.update(dt);
@@ -855,7 +1167,7 @@ export class App {
 
   private updateActionsPosition(): void {
     const t = this.selected;
-    if (!t || t.removing || this.drag.dragging) {
+    if (!t || t.removing || this.dragging) {
       this.actions.hide();
       return;
     }

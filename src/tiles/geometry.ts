@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CORNER_RADIUS, TILE_THICKNESS, offsetPolygon, type TileShapeDef, type Vec2 } from './shapes';
+import { CORNER_RADIUS, TILE_THICKNESS, WHEEL, offsetPolygon, type TileShapeDef, type Vec2 } from './shapes';
 
 /** Common subset of THREE.Path and CanvasRenderingContext2D. */
 export interface PathSink {
@@ -112,4 +112,24 @@ function buildOutline(def: TileShapeDef): THREE.BufferGeometry {
 
 export function buildTileGeometries(def: TileShapeDef): TileGeometries {
   return { body: buildBody(def), rivets: buildRivets(def), outline: buildOutline(def) };
+}
+
+/** One wheel, axle along x: a dark tyre and a light hub with spokes (so you can see it turn). */
+export function buildWheel(): THREE.BufferGeometry {
+  const paint = (g: THREE.BufferGeometry, hex: string): THREE.BufferGeometry => {
+    const flat = g.index ? g.toNonIndexed() : g;
+    const c = new THREE.Color(hex);
+    const n = flat.getAttribute('position').count;
+    const a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
+    flat.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    return flat;
+  };
+  const { radius: r, width: w } = WHEEL;
+  const tyre = new THREE.CylinderGeometry(r, r, w, 28).rotateZ(Math.PI / 2);
+  const hub = new THREE.CylinderGeometry(r * 0.62, r * 0.62, w + 0.012, 20).rotateZ(Math.PI / 2);
+  const spokes = [0, Math.PI / 2].map((a) => new THREE.BoxGeometry(w + 0.024, r * 1.05, r * 0.2).rotateX(a));
+  const merged = mergeGeometries([paint(tyre, '#33363d'), paint(hub, '#f4f6f8'), ...spokes.map((g) => paint(g, '#ffb21c'))], false);
+  if (!merged) throw new Error('wheel merge failed');
+  return merged;
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SHAPES, type ShapeId } from './shapes';
-import { buildTileGeometries, type TileGeometries } from './geometry';
+import { buildTileGeometries, buildWheel, type TileGeometries } from './geometry';
 import { createTileTextures, type TileTextures } from './textures';
 import { COLOR_BY_ID, type ColorId } from './palette';
 
@@ -79,6 +79,11 @@ export class TileMaterialLibrary {
   private texs = new Map<ShapeId, TileTextures>();
   private parts = new Map<string, TileParts>();
   readonly rivet = new THREE.MeshStandardMaterial({ color: '#aab3bd', metalness: 0.75, roughness: 0.32 });
+  readonly wheelMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 });
+  private wheelGeo: THREE.BufferGeometry | null = null;
+  get wheelGeometry(): THREE.BufferGeometry {
+    return (this.wheelGeo ??= buildWheel());
+  }
   readonly outline = new THREE.MeshBasicMaterial({
     color: '#ffffff',
     transparent: true,
