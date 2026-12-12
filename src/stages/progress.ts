@@ -45,6 +45,8 @@ export function worldUnlocked(p: Progress, worldIndex: number, worlds: WorldDef[
   const w = worlds[worldIndex];
   if (!w || w.soon) return false;
   if (worldIndex === 0) return true;
+  // Once played, always open: a world added in front of it later must not lock it again.
+  if (worldDone(p, w) > 0) return true;
   const prev = worlds[worldIndex - 1];
   if (!prev) return false;
   return worldDone(p, prev) >= Math.min(STAGES_TO_UNLOCK_NEXT_WORLD, prev.stages.length);

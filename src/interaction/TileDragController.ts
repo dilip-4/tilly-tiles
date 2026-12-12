@@ -75,6 +75,8 @@ const inRect = (r: DOMRect | null, x: number, y: number): boolean =>
 export class TileDragController implements PointerClaimant {
   private active: Active | null = null;
   private readonly raycaster = new THREE.Raycaster();
+  /** Shadow stages: tiles glide over the table standing up, and never click together. */
+  puppets = false;
   private pendingTap: { tile: Tile; timer: number } | null = null;
 
   constructor(
@@ -280,9 +282,9 @@ export class TileDragController implements PointerClaimant {
   private updateSnap(a: Active): void {
     const t = a.tile;
     const lifted = a.freePos.clone();
-    if (a.horizontal) lifted.y += LIFT;
+    if (a.horizontal && !this.puppets) lifted.y += LIFT;
     const snap =
-      a.overBin || (a.fromTray && !a.leftTray) ? null : this.snapper.findBest(t, { pos: a.freePos, quat: a.freeQuat }, this.view);
+      this.puppets || a.overBin || (a.fromTray && !a.leftTray) ? null : this.snapper.findBest(t, { pos: a.freePos, quat: a.freeQuat }, this.view);
 
     if (!snap) {
       if (a.snap) this.events.emit('attract', { tileId: t.id, active: false, position: lifted });
@@ -339,7 +341,14 @@ export class TileDragController implements PointerClaimant {
     } else if (a.mode === 'free' && a.snap && !cancelled) {
       this.tiles.teleport(t, a.snap.pos, a.snap.quat);
       this.connectCoincident(t, Math.min(1, Math.max(0.2, a.speed / 1500)));
+      this.events.emit('placed', { tileId: t.id });
     } else {
+      // A quick flick lets go before the tile has caught up: it still belongs where the finger was.
+      if (a.mode === 'free' && !cancelled) {
+        const to = a.freePos.clone();
+        if (a.horizontal && !this.puppets) to.y += LIFT;
+        if (to.distanceTo(t.targetPos) > 0.25 && (this.puppets || this.snapper.isValid(t, { pos: to, quat: a.freeQuat }))) this.tiles.teleport(t, to, a.freeQuat);
+      }
       this.events.emit('drop', { tileId: t.id, position: t.targetPos.clone() });
     }
     // Otherwise the tile is simply let go and falls / settles under physics.

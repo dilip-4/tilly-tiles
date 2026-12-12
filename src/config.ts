@@ -59,6 +59,10 @@ export const LOOP = {
 
 export const LIMITS = {
   maxTiles: 250,
+  maxFigures: 20,
+  maxTrack: 40,
+  /** More marbles than this and the oldest one leaves. */
+  maxMarbles: 10,
 } as const;
 
 export const QUALITY_AUTO = {
@@ -142,6 +146,23 @@ export const PHYSICS = {
   crashAttractPause: 2,
   /** Tiles that fall off the table and below this height are removed. */
   fallLimitY: -8,
+  /** A tile centre this far below the table top has been squeezed into it and is lifted back out. */
+  sunkY: -0.25,
+} as const;
+
+/** Wheel bases: how builds on wheels roll. */
+export const DRIVE = {
+  /** Go button: top speed (units/s), how fast it gets there, and for how long. */
+  speed: 3.5,
+  accel: 9,
+  seconds: 1.2,
+  /** Slowing down on its own after a push (units/s²). */
+  rollDrag: 5,
+  brake: 14,
+  /** How firmly wheels refuse to slide sideways (per second). */
+  sideGrip: 25,
+  /** Cars stop this far from the table's edge. */
+  edgeGap: 3,
 } as const;
 
 /** The play surface: plain white so attention stays on the tiles. */
@@ -309,6 +330,8 @@ export const STAGE_PLAY = {
   slotTolerance: 0.22,
   /** A tile dropped this close to an empty outline of its shape clicks into it. */
   autoFitRadius: 0.8,
+  /** The same for 3D models: wider, because a raised wall looks further away than it is. */
+  modelFitRadius: 1.8,
   /** The goal must hold this long (s) with nothing held: flat pictures / 3D builds and towers. */
   settlePattern: 0.25,
   settleBuild: 0.8,
@@ -322,6 +345,8 @@ export const STAGE_PLAY = {
   evalInterval: 0.15,
   /** Seconds between finishing and the stars card (time for the cheer). */
   finishDelay: 1.3,
+  /** The same for a shadow picture, which dances first. */
+  shadowFinishDelay: 2.6,
 } as const;
 
 /** Quake: the table shakes and builds have to ride it out. */

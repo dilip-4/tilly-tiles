@@ -9,7 +9,8 @@ export interface Vec2 {
   y: number;
 }
 
-export type ShapeId = 'square' | 'triangle' | 'rightTriangle' | 'rectangle';
+/** `wheels` is a rectangle with four wheels under it: the base of every car. */
+export type ShapeId = 'square' | 'triangle' | 'rightTriangle' | 'rectangle' | 'wheels';
 
 export interface PatternSpec {
   /** Raised ridge lines in the window. */
@@ -35,6 +36,16 @@ export interface TileEdge {
 }
 
 export const TILE_THICKNESS = 0.07;
+/** The wheels under a wheel base: on its back face (local -z), rolling along local y. */
+export const WHEEL = { radius: 0.16, width: 0.13, axleZ: -0.17, x: 0.36, y: 0.62 } as const;
+/** How high a wheel base's tile sits above the table. */
+export const WHEEL_RIDE = WHEEL.radius - WHEEL.axleZ;
+export const WHEEL_SPOTS: { x: number; y: number }[] = [
+  { x: -WHEEL.x, y: -WHEEL.y },
+  { x: WHEEL.x, y: -WHEEL.y },
+  { x: -WHEEL.x, y: WHEEL.y },
+  { x: WHEEL.x, y: WHEEL.y },
+];
 export const FRAME_WIDTH = 0.085;
 export const CORNER_RADIUS = 0.05;
 
@@ -161,6 +172,14 @@ export const SHAPES: Record<ShapeId, TileShapeDef> = {
   triangle: makeTriangle(),
   rightTriangle: makeRightTriangle(),
   rectangle: makeRectangle(),
+  wheels: { ...makeRectangle(), id: 'wheels' },
 };
 
-export const SHAPE_ORDER: ShapeId[] = ['square', 'triangle', 'rightTriangle', 'rectangle'];
+export const SHAPE_ORDER: ShapeId[] = ['square', 'triangle', 'rightTriangle', 'rectangle', 'wheels'];
+/** The plain tiles: what a stage offers unless it says otherwise. */
+export const PLAIN_SHAPES: ShapeId[] = ['square', 'triangle', 'rightTriangle', 'rectangle'];
+
+/** Height of a lying tile's middle when it rests on the table, right side up. */
+export function restHeight(shape: ShapeId): number {
+  return shape === 'wheels' ? WHEEL_RIDE : TILE_THICKNESS / 2;
+}

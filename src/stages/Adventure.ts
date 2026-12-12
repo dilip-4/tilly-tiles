@@ -5,14 +5,16 @@ import type { Haptics } from '../audio/SoundDirector';
 import type { Effects } from '../core/effects';
 import type { AppEvents, Emitter } from '../core/events';
 import { COLOR_BY_ID, PALETTE, type ColorId } from '../tiles/palette';
-import type { ShapeId } from '../tiles/shapes';
+import { PLAIN_SHAPES, type ShapeId } from '../tiles/shapes';
 import type { Tile } from '../tiles/Tile';
+import { FIGURES } from '../toys/figureKinds';
 import type { BuildSnapshot, TileManager } from '../tiles/TileManager';
 import { toast } from '../ui/toast';
-import { t, targetName } from '../text';
+import { t, targetName, type Key } from '../text';
 import { ADVENTURE_ICONS } from '../ui/icons';
 import { loadProgress, recordStars, saveProgress, stageUnlocked, starsFor, totalStars, worldUnlocked, type Progress } from './progress';
 import { StageRunner } from './StageRunner';
+import { tooMany, type RecipeRow } from './recipe';
 import { cleanBuild } from '../storage/buildData';
 import { WORLDS, findStage, nextStage, type StageDef } from './stages';
 import { dailyStage, dayKey, isDaily, loadDaily, recordDaily, type DailyResults } from './daily';
@@ -29,18 +31,30 @@ export interface AdventureHost {
   isDragging(): boolean;
   /** Shake the table (the Quake button). */
   quake(): void;
+  /** Keep just these tiles exactly where they are. */
+  pin(ids: number[]): void;
+  /** Shadow stages: tiles stand up by themselves, and don't click together. */
+  setPuppets(on: boolean): void;
+  /** Everything on wheels drives off. */
+  driveAll(): void;
   /** Join a tile to whatever lines up with it (silent = no snap sound/sparkle). */
   connect(t: Tile, silent: boolean): number;
+  /** Select a tile (shows its action buttons), or none. */
+  select(t: Tile | null): void;
   /** Replace the whole build, forget undo history and selection. */
   loadBuild(s: BuildSnapshot): void;
   snapshot(): BuildSnapshot;
   setTray(shapes: ShapeId[] | null, color: ColorId | null): void;
   flashPiece(shape: ShapeId): void;
   setTrayColor(color: ColorId): void;
+  /** Where the tray starts, in pixels from the top of the screen. */
+  trayTop(): number;
   look(theta: number, phi: number, radius: number, target: THREE.Vector3): void;
   lightMode(): LightModeId;
   setLightMode(id: LightModeId): void;
   flashTiles(ids: number[]): void;
+  /** Say it aloud (if voices are on). */
+  say(text: string): void;
   /** Hide the play controls while a full screen (home, map) is up. */
   setScreenOpen(open: boolean): void;
 }
@@ -96,6 +110,12 @@ export class Adventure {
   private readonly hudBar: HTMLDivElement;
   private readonly hudLabel: HTMLSpanElement;
   private readonly hudGoal: HTMLSpanElement;
+  private readonly hudRecipe: HTMLDivElement;
+  private shownRecipe = '';
+  private lastRecipe: RecipeRow[] = [];
+  private toldLeg = false;
+  private readonly toldMix = new Set<string>();
+  private toldTurn = false;
   private readonly hintBtn: HTMLButtonElement;
   private readonly card: HTMLDivElement;
   private finishTimer = 0;
@@ -117,6 +137,7 @@ export class Adventure {
     this.hudLabel = el('span', 'goal-label');
     const bar = el('div', 'goal-bar');
     this.hudBar = el('div', 'goal-fill');
+    this.hudRecipe = el('div', 'recipe');
     bar.appendChild(this.hudBar);
     this.hintBtn = button('tool-btn small hint-btn', ADVENTURE_ICONS.hint, 'Hint', () => this.hint());
     this.quakeBtn = button('tool-btn small quake-btn', ADVENTURE_ICONS.quake, 'Quake!', () => host.quake());
@@ -125,6 +146,7 @@ export class Adventure {
       this.hudGoal,
       bar,
       this.hudLabel,
+      this.hudRecipe,
       button('tool-btn small', ADVENTURE_ICONS.again, 'Start again', () => this.restart()),
       this.quakeBtn,
       this.hintBtn,
@@ -135,7 +157,14 @@ export class Adventure {
     this.card.addEventListener('pointerdown', (e) => e.stopPropagation());
     host.ui.appendChild(this.card);
 
-    host.events.on('drop', ({ tileId, tapped }) => this.autoFit(tileId, !!tapped));
+    host.events.on('drop', ({ tileId, tapped }) => (this.puppets ? this.standPuppet(tileId, !!tapped) : this.autoFit(tileId, !!tapped)));
+    host.events.on('placed', ({ tileId }) => {
+      // Clicked on at some other angle: in a model, its see-through place wins (and a bridge may need a leg).
+      const kind = this.runner?.stage.goal.kind;
+      if (kind === 'model' || kind === 'bridge') this.autoFit(tileId, false);
+      // A road that just clicked onto its first support must not tip before the next check.
+      if (this.runner?.crossingGoal) this.host.pin(this.runner.pins());
+    });
     host.events.on('quake', () => this.onQuake());
     host.events.on('unsnap', () => {
       if (this.runner) this.runner.unsnapped = true;
@@ -317,19 +346,21 @@ export class Adventure {
     for (const s of r.startTiles()) {
       const t = this.host.tiles.add(s.slot.shape, s.slot.color, s.pos, s.quat);
       if (t) {
-        this.host.tiles.settle(t);
+        if (s.exact) this.host.tiles.teleport(t, s.pos, s.quat);
+        else this.host.tiles.settle(t);
         t.place(t.targetPos, t.targetQuat);
       }
     }
     for (const t of this.host.tiles.all()) this.host.connect(t, true);
-    const f = r.framing();
-    this.host.look(0, f.phi, f.radius, f.target);
-    this.host.setTray(stage.shapes ?? null, r.firstColor);
+    this.host.pin(r.pins());
+    this.host.setTray(stage.shapes ?? PLAIN_SHAPES, r.firstColor);
+    this.lookAt(r);
     const want = stage.light ?? null;
     if (want && this.host.lightMode() !== want) {
       this.lightBefore = this.host.lightMode();
       this.host.setLightMode(want);
     }
+    this.host.setPuppets(this.puppets);
     this.hudGoal.textContent = stage.emoji;
     this.hudLabel.textContent = '';
     this.hudBar.style.width = '0%';
@@ -337,18 +368,109 @@ export class Adventure {
     this.sinceProgress = 0;
     this.bestProgress = 0;
     this.evalTimer = 0;
+    this.host.ui.classList.toggle('counting', this.counting);
+    this.shownRecipe = '';
+    this.lastRecipe = [];
+    this.toldLeg = false;
+    this.toldMix.clear();
+    this.toldTurn = false;
     this.show('stage');
+    // Again, now that the bars it has to fit between are on the screen.
+    this.refit();
     toast(this.host.ui, `${stage.emoji} ${goalText(stage)}`, 3200);
+    if (this.counting) {
+      const rows = r.evaluate(0, false).recipe ?? [];
+      this.showRecipe(rows);
+      this.host.say(rows.map((w) => countWords(w.want, w)).join(', '));
+    }
+  }
+
+  /** A counting stage is being played. */
+  get counting(): boolean {
+    const g = this.runner?.stage.goal;
+    return g?.kind === 'pattern' && !!g.count;
+  }
+
+  /** The recipe in the goal pill: a number and a dot per tile for each colour. */
+  private showRecipe(rows: RecipeRow[]): void {
+    const key = rows.map((r) => `${r.color}${r.have}/${r.want}`).join();
+    if (key === this.shownRecipe) return;
+    const first = !this.shownRecipe;
+    this.shownRecipe = key;
+    this.hudRecipe.innerHTML = rows
+      .map((r) => {
+        const dots = Array.from({ length: Math.max(r.want, r.have) }, (_, i) => `<i class="${i >= r.want ? 'extra' : i < r.have ? 'on' : ''}"></i>`).join('');
+        const state = r.have > r.want ? ' over' : r.have === r.want ? ' done' : '';
+        return `<span class="recipe-row${state}" data-color="${r.color}" style="--c:${COLOR_BY_ID[r.color].hex}" title="${r.have} / ${r.want}"><b>${r.want}</b>${dots}</span>`;
+      })
+      .join('');
+    // Count along aloud, and say kindly when there's one too many.
+    if (!first) {
+      const grew = rows.find((r) => r.have > (this.lastRecipe.find((l) => l.color === r.color)?.have ?? 0));
+      if (grew && grew.have > grew.want) {
+        const c = t(`color.${grew.color}` as Key);
+        toast(this.host.ui, t(grew.want ? 'count.over' : 'count.none', { c }), 3600);
+        this.host.say(t(grew.want ? 'count.overSay' : 'count.noneSay', { c }));
+        this.host.audio.play('bloop');
+      } else if (grew) this.host.say(countWords(grew.have, grew));
+    }
+    this.lastRecipe = rows.map((r) => ({ ...r }));
+  }
+
+  /** A shadow stage is being played. */
+  get puppets(): boolean {
+    return this.runner?.stage.goal.kind === 'shadow';
+  }
+
+  /** A shadow tile was put down: it stands up there, or clicks into the picture if it's nearly right. */
+  private standPuppet(tileId: number, tapped: boolean): void {
+    const r = this.runner;
+    const tile = this.host.tiles.get(tileId);
+    if (!r || !tile || this.mode !== 'stage') return;
+    const s = r.standUp(tile, tapped);
+    if (!s) return;
+    this.host.tiles.teleport(tile, s.pos, s.quat);
+    this.host.pin(r.pins());
+    if (s.made) this.host.events.emit('snap', { tileId: tile.id, joints: 1, strength: 0.6, position: s.pos.clone() });
+    if (s.turnIt && !this.toldTurn) {
+      this.toldTurn = true;
+      toast(this.host.ui, t('shadow.turn'), 3200);
+    }
+  }
+
+  /** A shadow tile was tapped: round it goes. */
+  turnPuppet(t: Tile): void {
+    const r = this.runner;
+    if (!r || this.finishing) return;
+    const s = r.turn(t);
+    this.host.tiles.teleport(t, s.pos, s.quat);
+    this.host.events.emit('turn', { position: s.pos.clone() });
+    // Turned the right way in the right place: click.
+    this.standPuppet(t.id, false);
   }
 
   restart(): void {
     if (this.runner) this.startStage(this.runner.stage);
   }
 
+  private lookAt(r: StageRunner): void {
+    const h = Math.max(1, window.innerHeight);
+    const f = r.framing({ top: (this.hud.offsetTop + this.hud.offsetHeight + 8) / h, bottom: 1 - (this.host.trayTop() - 8) / h });
+    this.host.look(f.theta ?? 0, f.phi, f.radius, f.target);
+  }
+
+  /** The screen was turned or resized: a shadow stage must still show the whole wall and the lamp. */
+  refit(): void {
+    if (this.mode === 'stage' && this.runner && this.puppets) this.lookAt(this.runner);
+  }
+
   private leaveStage(): void {
     window.clearTimeout(this.finishTimer);
     this.runner?.dispose();
     this.runner = null;
+    this.host.pin([]);
+    this.host.setPuppets(false);
+    this.host.ui.classList.remove('counting');
     if (this.lightBefore) {
       this.host.setLightMode(this.lightBefore);
       this.lightBefore = null;
@@ -363,7 +485,19 @@ export class Adventure {
     r.hintUsed = true;
     this.hintBtn.classList.remove('nudge');
     const g = r.stage.goal;
-    if (g.kind === 'pattern') {
+    if (g.kind === 'pattern' && g.count) {
+      const next = r.nextCount();
+      if (!next) return;
+      if ('extra' in next) {
+        this.host.flashTiles(next.ids);
+        toast(this.host.ui, t(next.extra.want ? 'count.over' : 'count.none', { c: t(`color.${next.extra.color}` as Key) }), 3600);
+        return;
+      }
+      r.flashSlot(next.index, next.color);
+      this.host.setTrayColor(next.color);
+      this.host.flashPiece(next.slot.shape);
+      toast(this.host.ui, `👉 <span style="color:${COLOR_BY_ID[next.color].hex}">●</span>`);
+    } else if (g.kind === 'pattern') {
       const next = r.nextEmptySlot();
       if (!next) return;
       r.flashSlot(next.index);
@@ -376,6 +510,22 @@ export class Adventure {
     } else if (g.kind === 'shape') {
       r.showNet();
       toast(this.host.ui, t('hint.shape'), 3200);
+    } else if (g.kind === 'model') {
+      const next = r.nextEmptyPiece();
+      if (!next) return;
+      r.flashPiece(next.index);
+      this.host.setTrayColor(next.piece.color);
+      this.host.flashPiece(next.piece.shape);
+      toast(this.host.ui, t('hint.model'), 3000);
+    } else if (g.kind === 'bridge') {
+      this.host.flashPiece(g.given.length ? 'rectangle' : 'square');
+      toast(this.host.ui, t(g.given.length ? 'hint.mend' : 'hint.bridge'), 3400);
+    } else if (g.kind === 'shadow') {
+      const next = r.flashShadow();
+      if (!next) return;
+      this.host.setTrayColor(next.color);
+      this.host.flashPiece(next.shape);
+      toast(this.host.ui, t(next.turn ? 'hint.shadowTurn' : 'hint.shadow'), 4200);
     } else if (g.kind === 'quake') {
       if (g.net) r.showNet();
       else this.host.flashPiece('square');
@@ -395,12 +545,21 @@ export class Adventure {
     const fit = r.fitTarget(t, tapped);
     if (!fit) return;
     this.host.tiles.graph.disconnectTile(t.id);
-    t.targetPos.set(fit.pos.x, t.targetPos.y, fit.pos.z);
-    t.targetQuat.copy(fit.quat);
-    this.host.tiles.settle(t);
+    if (fit.exact) {
+      // A wall or roof of a model: straight to its place, then joined to its neighbours.
+      this.host.tiles.teleport(t, fit.pos, fit.quat);
+    } else {
+      t.targetPos.set(fit.pos.x, t.targetPos.y, fit.pos.z);
+      t.targetQuat.copy(fit.quat);
+      this.host.tiles.settle(t);
+    }
     if (this.host.connect(t, false) === 0) {
       this.host.events.emit('snap', { tileId: t.id, joints: 1, strength: 0.6, position: t.targetPos.clone() });
     }
+    // Before it can tip over: half an arch doesn't stand on its own.
+    if (r.crossingGoal) this.host.pin(r.pins());
+    // It found its place: no action buttons popping up over the build.
+    this.host.select(null);
   }
 
   private finish(bonus: boolean): void {
@@ -414,15 +573,38 @@ export class Adventure {
       recordStars(this.progress, r.stage.id, stars);
       saveProgress(this.progress);
     }
+    if (r.stage.goal.kind === 'shadow') {
+      r.dance();
+      const what = t('shadow.done', { x: r.stage.title.toLowerCase() });
+      toast(this.host.ui, `${r.stage.emoji} ${what}`, 2400);
+      this.host.say(what);
+    }
+    const c = r.crossingGoal;
+    const walks = !!c && r.startCrossing(() => {
+      toast(this.host.ui, `${FIGURES[c.who].emoji} ${t('cross.thanks')}`, 2400);
+      this.host.say(t('cross.thanks'));
+      this.cheer(r, stars, bonus);
+    });
+    if (walks) {
+      this.host.select(null);
+      toast(this.host.ui, `${FIGURES[c.who].emoji} ${t('cross.go')}`, 2000);
+      this.host.say(t('cross.go'));
+    } else this.cheer(r, stars, bonus);
+  }
+
+  /** Confetti, then the stars card. */
+  private cheer(r: StageRunner, stars: number, bonus: boolean): void {
+    if (this.runner !== r) return;
     const kind = r.stage.goal.kind;
     // 3D shapes already got their cheer when they closed.
-    if (kind === 'pattern' || kind === 'tower' || kind === 'quake') {
-      const center = new THREE.Vector3(0, kind === 'pattern' ? 0.5 : 1.5, 0);
+    if (kind === 'pattern' || kind === 'tower' || kind === 'quake' || kind === 'model' || kind === 'bridge' || kind === 'shadow') {
+      const center = new THREE.Vector3(0, kind === 'pattern' ? 0.5 : kind === 'model' || kind === 'bridge' ? 1 : 1.5, 0);
       this.host.effects.confetti(center, PALETTE.filter((c) => c.id !== 'clear').map((c) => new THREE.Color(c.hex)));
       this.host.events.emit('celebrate', { name: r.stage.title, tileIds: [], position: center });
+      if (kind === 'model') this.host.driveAll();
     }
     const hintUsed = r.hintUsed;
-    this.finishTimer = window.setTimeout(() => this.showCard(r.stage, stars, hintUsed, bonus), STAGE_PLAY.finishDelay * 1000);
+    this.finishTimer = window.setTimeout(() => this.showCard(r.stage, stars, hintUsed, bonus), (kind === 'shadow' ? STAGE_PLAY.shadowFinishDelay : STAGE_PLAY.finishDelay) * 1000);
   }
 
   private showCard(stage: StageDef, stars: number, hintUsed: boolean, bonus: boolean): void {
@@ -510,6 +692,11 @@ export class Adventure {
       else toast(this.host.ui, t('quake.fell'), 3400);
       return;
     }
+    if (this.puppets && !this.host.isDragging()) {
+      // Knocked over or undone: back on its feet.
+      for (const t of r.fallen()) this.standPuppet(t.id, false);
+    }
+    if (r.crossingGoal || this.puppets) this.host.pin(r.pins());
     const s = r.evaluate(step, this.host.isDragging());
     if (r.stage.goal.kind === 'quake') {
       const was = this.quakeBtn.classList.contains('ready');
@@ -521,6 +708,22 @@ export class Adventure {
     }
     this.hudBar.style.width = `${Math.round(s.progress * 100)}%`;
     this.hudLabel.textContent = s.label;
+    if (s.needsLeg && !this.toldLeg && !this.host.isDragging()) toast(this.host.ui, t('cross.leg'), 3600);
+    if (!this.host.isDragging()) this.toldLeg = !!s.needsLeg;
+    if (s.mix && !this.toldMix.has(s.mix[2]) && !s.ready) {
+      this.toldMix.add(s.mix[2]);
+      const [a, b, c] = s.mix;
+      const dot = (id: ColorId): string => `<span style="color:${COLOR_BY_ID[id].hex}">●</span>`;
+      const name = (id: ColorId): string => t(`color.${id}` as Key);
+      const words = t('shadow.mix', { a: name(a), b: name(b), c: name(c) });
+      toast(this.host.ui, `${dot(a)} + ${dot(b)} = ${dot(c)}<br>${words}`, 3600);
+      this.host.say(words);
+    }
+    if (s.recipe) {
+      this.showRecipe(s.recipe);
+      // Stuck with one too many: the hint button can show which.
+      if (tooMany(s.recipe)) this.sinceProgress = Math.max(this.sinceProgress, STAGE_PLAY.hintNudgeSec - 4);
+    }
     if (s.progress > this.bestProgress + 1e-3) {
       this.bestProgress = s.progress;
       this.sinceProgress = 0;
@@ -548,11 +751,17 @@ export class Adventure {
   }
 }
 
+/** "three red": said aloud while counting. */
+function countWords(n: number, r: RecipeRow): string {
+  return `${n} ${t(`color.${r.color}` as Key)}`;
+}
+
 function goalText(stage: StageDef): string {
   const g = stage.goal;
   switch (g.kind) {
     case 'pattern':
-      return t('goal.pattern');
+      if (g.count) return t('goal.count');
+      return t(g.mirror === 'water' ? 'goal.water' : g.mirror ? 'goal.mirror' : 'goal.pattern');
     case 'fold':
       return t('goal.fold', { x: targetName(g.target) });
     case 'shape':
@@ -561,13 +770,20 @@ function goalText(stage: StageDef): string {
       return t('goal.tower');
     case 'quake':
       return g.shape ? t('goal.quakeShape', { x: targetName(g.shape) }) : t('goal.quakeTower');
+    case 'shadow':
+      return t(g.secret ? 'goal.shadowSecret' : 'goal.shadow');
+    case 'bridge':
+      return t(g.given.length ? 'goal.mend' : 'goal.bridge', { x: t(`toy.${g.crossing.who}`) });
+    case 'model':
+      if (g.crossing) return t(`goal.${g.crossing.way}`, { x: t(`toy.${g.crossing.who}`), y: stage.title.toLowerCase() });
+      return t('goal.model', { x: stage.title.toLowerCase() });
   }
 }
 
 function bonusEmoji(stage: StageDef): string {
   switch (stage.goal.kind) {
     case 'pattern':
-      return '🎨';
+      return stage.goal.count ? '🔢' : '🎨';
     case 'fold':
       return '🤲';
     case 'shape':
@@ -576,11 +792,20 @@ function bonusEmoji(stage: StageDef): string {
       return '🌟';
     case 'quake':
       return '🧲';
+    case 'model':
+      return '🎨';
+    case 'bridge':
+      return '⛵';
+    case 'shadow':
+      return stage.goal.secret ? '✌️' : '🎨';
   }
 }
 
 /** One short line on how to get the last star (read aloud by a grown-up). */
 function bonusTip(stage: StageDef): string {
+  if (stage.goal.kind === 'pattern' && stage.goal.mirror) return t('tip.mirror');
+  if (stage.goal.kind === 'pattern' && stage.goal.count) return t('tip.count');
+  if (stage.goal.kind === 'shadow' && stage.goal.secret) return t('tip.shadowSecret', { x: stage.goal.picture.length });
   return t(`tip.${stage.goal.kind}`);
 }
 

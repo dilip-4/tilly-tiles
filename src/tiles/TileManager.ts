@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { LIMITS } from '../config';
 import { Tile } from './Tile';
 import { TileMaterialLibrary } from './materials';
-import { TILE_THICKNESS, type ShapeId } from './shapes';
+import type { ToyRecord } from '../toys/Toys';
+import type { RunRecord } from '../toys/track';
+import type { ShapeId } from './shapes';
 import type { ColorId } from './palette';
 import { ConnectionGraph, type Connection } from '../snap/ConnectionGraph';
 
@@ -17,6 +19,9 @@ export interface TileRecord {
 export interface BuildSnapshot {
   tiles: TileRecord[];
   connections: Connection[];
+  /** Little characters and marble runs (left out when there are none). */
+  toys?: ToyRecord[];
+  runs?: RunRecord[];
 }
 
 const r4 = (n: number): number => Math.round(n * 1e4) / 1e4;
@@ -226,9 +231,5 @@ export class TileManager {
         this.tiles.delete(t.id);
       }
     }
-  }
-
-  static restHeightFlat(): number {
-    return TILE_THICKNESS / 2;
   }
 }

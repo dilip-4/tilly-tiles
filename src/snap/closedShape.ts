@@ -24,6 +24,7 @@ export function closedShapeName(
   if (n < 4) return null;
   const sq = counts.square ?? 0;
   const tri = counts.triangle ?? 0;
+  if (counts.wheels) return 'car';
   const rect = counts.rectangle ?? 0;
   const rt = counts.rightTriangle ?? 0;
   if (n === 6 && sq === 6) return 'cube';

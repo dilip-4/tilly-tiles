@@ -239,6 +239,7 @@ html, body {
 /* ---------- Toast ---------- */
 .toast {
   position: absolute;
+  z-index: 14;
   left: 50%;
   top: calc(16px + var(--safe-top));
   transform: translate(-50%, -20px);
@@ -502,11 +503,12 @@ html, body {
 .piece[hidden] { display: none; }
 
 /* Wide screens: the goal pill sits between the toolbars; narrow screens: below them. */
-@media (max-width: 900px) {
+/* Beside the full toolbar only when there is room; otherwise on a row of its own. */
+@media (max-width: 1560px) {
   .stage-hud { top: calc(80px + var(--safe-top)); }
   #ui.in-stage .toast { top: calc(150px + var(--safe-top)); }
 }
-@media (min-width: 901px) {
+@media (min-width: 1561px) {
   #ui.in-stage .toast { top: calc(84px + var(--safe-top)); }
 }
 @media (max-width: 560px) {
@@ -519,9 +521,9 @@ html, body {
   .toolbar.history { flex-wrap: wrap; max-width: calc(100vw - 92px - var(--safe-left) - var(--safe-right)); }
   .toolbar.history .toolbar.inline { display: contents; }
 }
-/* Narrow phones: the top bar takes two rows, so the stage bar sits lower. */
+/* Narrow phones: the stage bar sits on the left, clear of the button column. */
 @media (max-width: 460px) {
-  .stage-hud { top: calc(120px + var(--safe-top)); left: calc(12px + var(--safe-left)); transform: none; gap: 4px; }
+  .stage-hud { top: calc(66px + var(--safe-top)); left: calc(12px + var(--safe-left)); transform: none; gap: 4px; }
   .stage-hud .goal-bar { width: 44px; }
   /* Never under the right-hand button column (46px + margins). */
   .stage-hud {
@@ -534,8 +536,8 @@ html, body {
   .stage-hud .tool-btn.small { width: 40px; height: 40px; }
   .stage-hud .tool-btn.small svg { width: 22px; height: 22px; }
   .stage-hud .goal-label { font-size: 15px; }
-  #ui.in-stage .toast { top: calc(184px + var(--safe-top)); }
-  .tut-bubble { top: calc(124px + var(--safe-top)); }
+  #ui.in-stage .toast { top: calc(130px + var(--safe-top)); }
+  .tut-bubble { top: calc(72px + var(--safe-top)); }
 }
 
 /* Stars card */
@@ -754,13 +756,13 @@ html, body {
 
 /* Colour-blind help: the tray dots carry the same symbols as the tiles. */
 #ui.symbols .color-dot { display: grid; place-items: center; color: #fff; font-size: 15px; line-height: 1; text-shadow: 0 0 2px rgba(20, 24, 40, 0.9), 0 0 2px rgba(20, 24, 40, 0.9); }
-#ui.symbols .color-dot[data-color='red']::after { content: '●'; }
-#ui.symbols .color-dot[data-color='orange']::after { content: '★'; }
-#ui.symbols .color-dot[data-color='yellow']::after { content: '◆'; }
-#ui.symbols .color-dot[data-color='green']::after { content: '✚'; }
-#ui.symbols .color-dot[data-color='blue']::after { content: '■'; }
-#ui.symbols .color-dot[data-color='purple']::after { content: '♥'; }
-#ui.symbols .color-dot[data-color='clear']::after { content: '◎'; }
+#ui.symbols .color-dot[data-color='red']::after, #ui.symbols .recipe-row[data-color='red'] b::before { content: '●'; }
+#ui.symbols .color-dot[data-color='orange']::after, #ui.symbols .recipe-row[data-color='orange'] b::before { content: '★'; }
+#ui.symbols .color-dot[data-color='yellow']::after, #ui.symbols .recipe-row[data-color='yellow'] b::before { content: '◆'; }
+#ui.symbols .color-dot[data-color='green']::after, #ui.symbols .recipe-row[data-color='green'] b::before { content: '✚'; }
+#ui.symbols .color-dot[data-color='blue']::after, #ui.symbols .recipe-row[data-color='blue'] b::before { content: '■'; }
+#ui.symbols .color-dot[data-color='purple']::after, #ui.symbols .recipe-row[data-color='purple'] b::before { content: '♥'; }
+#ui.symbols .color-dot[data-color='clear']::after, #ui.symbols .recipe-row[data-color='clear'] b::before { content: '◎'; }
 
 /* Daily Puzzle button under the two big cards. */
 .home-daily {
@@ -801,3 +803,137 @@ html, body {
 #ui.focus .toolbar.views > :not([data-id='focus']) { display: none; }
 #ui.focus .toolbar.views [data-id='focus'] { opacity: 0.8; }
 #ui.focus .stage-hud { top: calc(12px + var(--safe-top)); }
+
+/* ---------- More panel (small screens) ---------- */
+#ui:not(.compact) [data-id='more'] { display: none; }
+.more-shade { position: absolute; inset: 0; display: none; pointer-events: auto; background: rgba(60, 50, 40, 0.18); z-index: 12; }
+.more-shade.open { display: block; }
+#ui.screen-open .more-shade { display: none; }
+.more-panel {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(64px, 1fr));
+  gap: 14px 6px;
+  width: min(360px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  padding: 18px 12px 14px;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 12px 40px rgba(60, 40, 20, 0.28);
+}
+.more-shade.open .more-panel { animation: more-pop 0.18s ease-out; }
+@keyframes more-pop { from { transform: translate(-50%, -50%) scale(0.9); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .more-shade.open .more-panel { animation: none; } }
+.more-panel .tool-btn {
+  justify-self: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 18px;
+  background: #f4f0ea;
+  box-shadow: none;
+}
+.more-panel .tool-btn[aria-pressed='true'] { background: var(--ui-accent); }
+.more-panel .tool-btn::after {
+  content: attr(data-label);
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--ui-fg);
+}
+@media (max-height: 480px) { .more-panel { grid-template-columns: repeat(7, minmax(58px, 1fr)); width: min(560px, calc(100vw - 24px)); } }
+
+/* Drive off! */
+.tile-actions .tool-btn.go { background: #2fb36a; color: #fff; }
+
+@media (max-width: 460px) {
+  .home-card { gap: 4px; padding-bottom: 10px; }
+  .home-card .big { font-size: 46px; }
+  .home-stars { gap: 0 12px; font-size: 14px; }
+}
+
+/* Free play: tabs on top of the tray (tiles, friends, marble run). */
+.tray-tabs { position: absolute; bottom: calc(100% - 2px); left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
+.tray-tabs[hidden], .tray-shapes[hidden] { display: none; }
+.tray-tab {
+  width: 58px;
+  height: 40px;
+  border: none;
+  border-radius: 16px 16px 0 0;
+  background: rgba(255, 255, 255, 0.62);
+  font-size: 22px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  opacity: 0.75;
+  touch-action: manipulation;
+}
+.tray-tab[aria-pressed='true'] { background: #fff; opacity: 1; box-shadow: 0 -3px 10px rgba(90, 60, 30, 0.12); }
+.piece.emoji { font-size: 40px; line-height: 1; }
+.tray[data-tab='friends'] .tray-colors { display: none; }
+@media (max-width: 560px) { .piece.emoji { font-size: 36px; } }
+@media (max-width: 380px) { .tray { padding: 10px 10px 12px; } .tray-shapes { gap: 7px; } }
+@media (max-width: 345px) { .piece { width: 50px; height: 50px; } .tray-shapes { gap: 5px; } }
+/* Small screens: the tray is nearly full width, so the tile count sits above it. */
+@media (max-width: 560px) { .tile-count { bottom: calc(146px + var(--safe-bottom)); padding: 4px 10px; font-size: 14px; } }
+.piece img { display: block; width: 100%; height: 100%; pointer-events: none; }
+.tray-tab img { display: block; width: 32px; height: 32px; pointer-events: none; }
+/* The bin sits above the tile count, never under it. */
+@media (min-width: 561px) { .bin { bottom: calc(64px + var(--safe-bottom)); } }
+/* A phone held sideways: a flat tray, colours beside the pieces, so the table stays in view. */
+@media (max-height: 480px) and (min-width: 561px) {
+  .tray { flex-direction: row; gap: 12px; padding: 7px 12px; bottom: calc(6px + var(--safe-bottom)); }
+  .tray-colors { flex-wrap: wrap; width: 122px; gap: 6px; }
+  .color-dot { width: 26px; height: 26px; border-width: 2px; }
+  .piece { width: 50px; height: 50px; padding: 4px; }
+  .piece.emoji { font-size: 32px; }
+  .tray-shapes { gap: 6px; }
+  .tray-tab { width: 50px; height: 32px; }
+  .tray-tab img { width: 26px; height: 26px; }
+  .tile-count { bottom: calc(10px + var(--safe-bottom)); padding: 4px 10px; font-size: 14px; }
+  .bin { bottom: calc(48px + var(--safe-bottom)); width: 54px; height: 54px; }
+}
+/* Sideways phone: the goal bar shares the top row with the two small buttons. */
+@media (max-height: 480px) and (min-width: 561px) {
+  .stage-hud { top: calc(8px + var(--safe-top)); padding: 3px; }
+  #ui.in-stage .toast { top: calc(66px + var(--safe-top)); padding: 6px 14px; }
+}
+
+/* ---------- Counting stages: the recipe takes the place of the progress bar ---------- */
+.recipe { display: none; align-items: center; gap: 6px 12px; padding: 0 6px; }
+#ui.counting .recipe { display: flex; }
+#ui.counting .goal-bar, #ui.counting .goal-label { display: none; }
+.recipe-row { display: flex; align-items: center; gap: 3px; padding: 3px 7px 3px 3px; border-radius: 16px; background: color-mix(in srgb, var(--c) 16%, #fff); }
+.recipe-row b { min-width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; background: var(--c); color: #fff; font-size: 15px; text-shadow: 0 1px 2px rgba(20, 24, 40, 0.55); }
+.recipe-row i { width: 17px; height: 17px; border-radius: 50%; border: 2.5px solid var(--c); display: grid; place-items: center; font-style: normal; transition: background 0.15s ease; }
+.recipe-row i.on { background: var(--c); }
+.recipe-row i.extra { border-color: #d6223d; background: #fff; }
+.recipe-row i.extra::after { content: '✕'; color: #d6223d; font-size: 11px; font-weight: 900; line-height: 1; }
+.recipe-row.done { animation: recipe-done 0.4s ease; box-shadow: 0 0 0 2.5px #2fb35a; }
+.recipe-row.over { animation: wiggle 1.2s ease-in-out infinite; box-shadow: 0 0 0 2.5px #d6223d; }
+@keyframes recipe-done { 40% { transform: scale(1.15); } }
+#ui.symbols .recipe-row b { display: flex; justify-content: center; align-items: center; gap: 2px; padding: 0 6px; }
+#ui.symbols .recipe-row b::before { font-size: 11px; }
+@media (max-width: 560px) {
+  #ui.counting .stage-hud { flex-wrap: wrap; width: calc(100vw - 82px - var(--safe-left) - var(--safe-right)); border-radius: 24px; }
+  #ui.counting .goal-emoji { margin-right: auto; }
+  .recipe { order: 5; flex: 1 0 100%; flex-wrap: wrap; justify-content: center; gap: 5px 7px; padding: 2px 2px 4px; }
+  #ui.counting .toast { top: calc(206px + var(--safe-top)); }
+}
+@media (prefers-reduced-motion: reduce) { .recipe-row { animation: none !important; } }
+/* Smaller recipe dots where the bar is short of room. */
+@media (max-width: 360px), (max-height: 480px) {
+  .recipe { gap: 4px 5px; padding: 0 2px; }
+  .recipe-row { gap: 2px; padding: 2px 5px 2px 2px; }
+  .recipe-row i { width: 12px; height: 12px; border-width: 2px; }
+  .recipe-row b { min-width: 20px; height: 20px; font-size: 13px; }
+}

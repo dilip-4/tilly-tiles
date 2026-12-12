@@ -11,6 +11,8 @@ export interface AppEvents {
   impact: { tileId: number; strength: number; position: THREE.Vector3 };
   /** A tile (or, for group, a whole build) was picked up / put down. */
   pickup: { tileId: number; group: boolean; position: THREE.Vector3 };
+  /** A dragged tile clicked onto another one and was let go. */
+  placed: { tileId: number };
   /** `tapped` = a tray piece was tapped (placed for the child) rather than dragged. */
   drop: { tileId: number; position: THREE.Vector3; tapped?: boolean };
   /** A new tile came out of the tray. */

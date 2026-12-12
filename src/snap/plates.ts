@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SHAPES, TILE_THICKNESS, offsetPolygon, type ShapeId, type Vec2 } from '../tiles/shapes';
+import { SHAPES, TILE_THICKNESS, WHEEL, WHEEL_SPOTS, offsetPolygon, type ShapeId, type Vec2 } from '../tiles/shapes';
 
 /** Anything with a shape and a (target) pose — Tile satisfies this. */
 export interface Plate {
@@ -85,7 +85,7 @@ export function platesIntersect(sa: ShapeId, a: Pose, sb: ShapeId, b: Pose, marg
   return edgesPierce(sa, a, sb, b, margin) || edgesPierce(sb, b, sa, a, margin) || coplanarOverlap(sa, a, sb, b, margin);
 }
 
-/** Lowest point of the plate (including thickness). */
+/** Lowest point of the plate (including thickness, and wheels if it has them). */
 export function minY(shape: ShapeId, pose: Pose): number {
   let m = Infinity;
   const h = TILE_THICKNESS / 2;
@@ -93,6 +93,12 @@ export function minY(shape: ShapeId, pose: Pose): number {
     for (const z of [-h, h]) {
       p1.set(p.x, p.y, z).applyQuaternion(pose.quat).add(pose.pos);
       m = Math.min(m, p1.y);
+    }
+  }
+  if (shape === 'wheels') {
+    for (const w of WHEEL_SPOTS) {
+      p1.set(w.x, w.y, WHEEL.axleZ).applyQuaternion(pose.quat).add(pose.pos);
+      m = Math.min(m, p1.y - WHEEL.radius);
     }
   }
   return m;

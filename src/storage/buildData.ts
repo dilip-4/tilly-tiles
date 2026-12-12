@@ -3,6 +3,9 @@ import type { Connection } from '../snap/ConnectionGraph';
 import { PALETTE, type ColorId } from '../tiles/palette';
 import { SHAPES, type ShapeId } from '../tiles/shapes';
 import type { BuildSnapshot, TileRecord } from '../tiles/TileManager';
+import { isFigure } from '../toys/figureKinds';
+import type { ToyRecord } from '../toys/Toys';
+import { isTrack, runReach, type RunRecord, type TrackPiece } from '../toys/track';
 
 const COLORS = new Set<string>(PALETTE.map((c) => c.id));
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -16,7 +19,7 @@ const nums = (v: unknown, n: number): number[] | null => (Array.isArray(v) && v.
  */
 export function cleanBuild(v: unknown): BuildSnapshot | null {
   if (!v || typeof v !== 'object') return null;
-  const raw = v as { tiles?: unknown; connections?: unknown };
+  const raw = v as { tiles?: unknown; connections?: unknown; toys?: unknown; runs?: unknown };
   if (!Array.isArray(raw.tiles)) return null;
 
   const tiles: TileRecord[] = [];
@@ -60,5 +63,43 @@ export function cleanBuild(v: unknown): BuildSnapshot | null {
       connections.push({ a: c.a as number, segA: c.segA, b: c.b as number, segB: c.segB });
     }
   }
-  return { tiles, connections };
+  const toys = cleanToys(raw.toys);
+  const runs = cleanRuns(raw.runs);
+  return { tiles, connections, ...(toys.length ? { toys } : {}), ...(runs.length ? { runs } : {}) };
 }
+
+function cleanToys(v: unknown): ToyRecord[] {
+  const out: ToyRecord[] = [];
+  const ids = new Set<number>();
+  for (const item of Array.isArray(v) ? v : []) {
+    if (out.length >= LIMITS.maxFigures) break;
+    const r = item as Partial<Record<keyof ToyRecord, unknown>> | null;
+    const p = nums(r?.p, 3) as [number, number, number] | null;
+    if (!r || !p || !isFigure(r.k) || !isNum(r.yaw) || !Number.isInteger(r.id) || ids.has(r.id as number)) continue;
+    if (Math.hypot(p[0], p[2]) > WORLD.tableRadius || p[1] < -1 || p[1] > 60) continue;
+    ids.add(r.id as number);
+    out.push({ id: r.id as number, k: r.k, p, yaw: r.yaw });
+  }
+  return out;
+}
+
+function cleanRuns(v: unknown): RunRecord[] {
+  const out: RunRecord[] = [];
+  let left: number = LIMITS.maxTrack;
+  for (const item of Array.isArray(v) ? v : []) {
+    const r = item as Partial<Record<keyof RunRecord, unknown>> | null;
+    if (!r || !isNum(r.x) || !isNum(r.z) || !isNum(r.yaw) || !Array.isArray(r.pieces)) continue;
+    const pieces = (r.pieces as (Partial<Record<keyof TrackPiece, unknown>> | null)[])
+      .filter((p) => !!p && typeof p.k === 'string' && isTrack(p.k) && typeof p.c === 'string' && COLORS.has(p.c))
+      .slice(0, left)
+      .map((p) => ({ k: p?.k, c: p?.c, f: p?.f === true }) as TrackPiece);
+    const run = { x: r.x, z: r.z, yaw: r.yaw, pieces };
+    if (!pieces.length || runReach(run) > WORLD.tableRadius) continue;
+    left -= pieces.length;
+    out.push(run);
+  }
+  return out;
+}
+
+/** Nothing at all on the table. */
+export const isEmptyBuild = (b: BuildSnapshot): boolean => !b.tiles.length && !b.toys?.length && !b.runs?.length;

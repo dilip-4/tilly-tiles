@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LIGHTING } from '../config';
-import { SHAPES, TILE_THICKNESS, type ShapeId } from './shapes';
+import { sunTwin } from '../toys/shadow';
+import { SHAPES, TILE_THICKNESS, WHEEL, WHEEL_SPOTS, type ShapeId } from './shapes';
 import type { ColorId } from './palette';
 import type { TileMaterialLibrary } from './materials';
 
@@ -26,6 +27,8 @@ export class Tile {
   }
   private readonly outline: THREE.Mesh;
   private selectedTime = -1;
+  private readonly wheels: THREE.Mesh[] = [];
+  private readonly rolledFrom = new THREE.Vector3(NaN, 0, 0);
 
   constructor(
     readonly id: number,
@@ -59,6 +62,17 @@ export class Tile {
       sym.renderOrder = 4;
       sym.raycast = () => {};
       this.object.add(sym);
+    }
+    if (shape === 'wheels') {
+      for (const w of WHEEL_SPOTS) {
+        const m = new THREE.Mesh(lib.wheelGeometry, lib.wheelMaterial);
+        m.position.set(w.x, w.y, WHEEL.axleZ);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        m.add(sunTwin(lib.wheelGeometry));
+        this.wheels.push(m);
+        this.object.add(m);
+      }
     }
     this.object.userData.tileId = id;
     this.object.scale.setScalar(0.6);
@@ -102,6 +116,7 @@ export class Tile {
       this.object.position.lerpVectors(this.prevPos, this.targetPos, alpha);
       this.object.quaternion.slerpQuaternions(this.prevQuat, this.targetQuat, alpha);
     }
+    if (this.wheels.length) this.roll();
     let s = this.object.scale.x;
     if (this.removing) {
       s += (0 - s) * (1 - Math.exp(-14 * dt));
@@ -120,6 +135,17 @@ export class Tile {
     return !(this.removing && s < 0.05);
   }
 
+  /** Wheels turn by however far the tile moved along its length. */
+  private roll(): void {
+    const p = this.object.position;
+    if (!Number.isNaN(this.rolledFrom.x)) {
+      const along = tmpV.set(0, 1, 0).applyQuaternion(this.object.quaternion).dot(this.rolledFrom.negate().add(p));
+      // A jump (undo, snapping into place) is not rolling.
+      if (Math.abs(along) < 0.5) for (const w of this.wheels) w.rotation.x -= along / WHEEL.radius;
+    }
+    this.rolledFrom.copy(p);
+  }
+
   /** World AABB of the tile if it were at the given pose. */
   boundsAt(pos: THREE.Vector3, quat: THREE.Quaternion, out: THREE.Box3): THREE.Box3 {
     out.makeEmpty();
@@ -127,6 +153,15 @@ export class Tile {
     for (const p of SHAPES[this.shape].polygon) {
       for (const z of [-half, half]) {
         tmpV.set(p.x, p.y, z).applyQuaternion(quat).add(pos);
+        out.expandByPoint(tmpV);
+      }
+    }
+    if (this.shape === 'wheels') {
+      for (const w of WHEEL_SPOTS) {
+        tmpV.set(w.x, w.y, WHEEL.axleZ).applyQuaternion(quat).add(pos);
+        tmpV.y -= WHEEL.radius;
+        out.expandByPoint(tmpV);
+        tmpV.y += 2 * WHEEL.radius;
         out.expandByPoint(tmpV);
       }
     }

@@ -3,7 +3,12 @@
 A 3D magnetic tiles playset for kids aged 3–10 that runs in the browser and installs like an app. You build with see-through coloured tiles that snap together like magnets, fold flat nets into 3D shapes, and shake it all with a quake.
 
 - **Free play:** build anything. Tiles snap edge to edge and fold on their hinges, and the physics is real, so weak towers fall.
-- **Adventure:** 32 stages in 6 worlds, each giving 1–3 stars. Fill in pictures, fold nets into shapes, build towers up to the star, make shapes from scratch, and build things that survive a quake. No lives, timers or fail screens.
+- **Touch:** one finger only ever moves tiles, so a near miss never spins the table. Two fingers turn and zoom the view, or use the ↺ ↻ buttons. Pulling one tile out of a build leaves the rest in place; hold a tile a moment to move the whole build.
+- **Wheels:** snap tiles onto a wheel base, tap it and press Go, and the whole car or train drives off.
+- **Friends:** a girl, a boy, a dog, a cat and a bunny to put inside houses and cars. They ride along.
+- **Marble run:** slides, bends and twirls that click together end to end and always run downhill. Tap a bend to turn it the other way, and tap the marble to send it down.
+- **Small screens:** only the main buttons stay out; the rest sit behind one ••• button.
+- **Adventure:** 73 stages in 12 worlds, each giving 1–3 stars. Fill in pictures, finish the other half of a mirror picture, use an exact number of each colour, fold nets into shapes, build towers up to the star, make shapes from scratch, build 3D animals and vehicles over see-through ghosts, build bridges and arches that somebody then walks over, make shadow pictures with a torch, and build things that survive a quake. No lives, timers or fail screens.
 - **Lighting:** colour mixing, coloured shadows, and Daylight, Evening lamp and Light table modes.
 - **Sound:** every sound is generated in the browser, plus vibration and a quiet bedtime mode. Tile names can be spoken aloud.
 - **My builds:** save builds with a picture, open them again, take a photo.
@@ -68,6 +73,7 @@ src/
   tiles/                  tile shapes, geometry, plastic materials, colour symbols
   snap/                   edge matching, snap choice, the graph of joined edges
   physics/                Rapier world: bodies, hinge joints, breaking, sleeping, quakes
+  toys/                   characters, marbles and marble-run pieces: models, physics, dragging
   interaction/            camera, pointer routing, dragging, sun handle, device shake
   audio/                  generated sounds, what plays when, vibration, speech
   stages/                 Adventure: stage data, goals and checks, stars, screens
@@ -86,7 +92,7 @@ tests/                    unit tests (Vitest)
 - Physics runs at a fixed 60 steps a second, separate from drawing. On a slow device the world slows down slightly rather than the screen stuttering.
 - Graphics quality (Fast / Pretty / Auto) picks the shadow size, reflections, pixel ratio and plastic detail. Auto steps down when the frame rate drops.
 
-**Adventure stages** are plain data in [`src/stages/stages.ts`](src/stages/stages.ts). A stage has a goal: a picture to fill, a net to fold, a shape to build, a height to reach, or a build that must survive a quake. Tests check that every picture's outlines fit real tile positions and join edge to edge.
+**Adventure stages** are plain data in [`src/stages/stages.ts`](src/stages/stages.ts). A stage has a goal: a picture to fill (or the missing half of a mirrored one, or one with an exact number of each colour), a net to fold, a shape to build, an animal or vehicle model to cover piece by piece (built from helpers in [`src/stages/models.ts`](src/stages/models.ts)), a height to reach, or a build that must survive a quake. Tests check that every picture's outlines fit real tile positions and join edge to edge.
 
 ## Tech
 
