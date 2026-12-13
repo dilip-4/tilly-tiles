@@ -1,0 +1,59 @@
+:root {
+  --page: #f9f9f9; --card: #fff; --ink: #191919; --soft: #666; --grid: #e7e7e7; --axis: #c2c2c2; --line: rgba(11, 11, 11, 0.1);
+  --one: #257de0; --two: #f47230; --bad: #c92f30; --track: #eef1f5;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --page: #0b0b0b; --card: #191919; --ink: #efefef; --soft: #9c9c9c; --grid: #303030; --axis: #474747; --line: rgba(255, 255, 255, 0.1); --one: #338ced; --two: #e76624; --bad: #eb6263; --track: #2a2a2a; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; }
+main { max-width: 1080px; margin: 0 auto; padding: 20px 16px 60px; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 17px; margin: 0 0 2px; }
+button, input, select { font: inherit; color: inherit; }
+button, select { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 8px 14px; cursor: pointer; min-height: 40px; }
+:focus-visible { outline: 2px solid var(--one); outline-offset: 2px; }
+.sub { color: var(--soft); margin: 0 0 12px; font-size: 14px; }
+.login { max-width: 340px; margin: 14vh auto 0; display: grid; gap: 12px; }
+.login input { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--axis); background: var(--card); width: 100%; font-size: 16px; }
+.login button { background: #1b64be; color: #fff; border: 0; font-weight: 600; }
+.problem { color: var(--bad); margin: 0; min-height: 1.4em; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 18px; }
+header h1 { margin-right: auto; }
+.range { display: flex; gap: 4px; }
+.range button { padding: 8px 12px; }
+.range button[aria-pressed='true'] { background: var(--ink); color: var(--card); }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 14px; min-width: 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.tile { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.tile b { display: block; font-size: 28px; line-height: 1.2; font-weight: 650; }
+.tile span, .tile small { color: var(--soft); font-size: 13px; display: block; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 14px; align-items: start; margin-bottom: 14px; }
+.two section { margin: 0; }
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--soft); margin: 0 0 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; }
+.chart text { fill: var(--soft); font-size: 12px; }
+.tip { position: absolute; top: 0; pointer-events: none; background: var(--ink); color: var(--card); border-radius: 8px; padding: 7px 10px; font-size: 13px; transform: translateX(-50%); width: max-content; max-width: 100%; }
+.bars { display: grid; grid-template-columns: max-content 1fr max-content; gap: 10px 12px; align-items: center; }
+.bars .v { text-align: right; font-variant-numeric: tabular-nums; }
+.bars .v small { color: var(--soft); }
+.bar { height: 12px; background: var(--track); border-radius: 4px; overflow: hidden; display: block; }
+.bar i { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { color: var(--soft); font-weight: 500; font-size: 13px; }
+th button { border: 0; background: none; padding: 0; min-height: 24px; color: inherit; }
+th[aria-sort] button { color: var(--ink); font-weight: 650; }
+th:first-child, td:first-child { text-align: left; }
+td.msg { white-space: normal; overflow-wrap: anywhere; min-width: 220px; }
+td .bar { width: 70px; display: inline-block; vertical-align: middle; margin-right: 8px; }
+td .n { display: inline-block; min-width: 78px; }
+tr.none td { color: var(--soft); }
+.hard { margin: 0 0 12px; padding: 10px 14px; background: var(--track); border-radius: 8px; }
+details { margin-top: 10px; }
+summary { cursor: pointer; color: var(--soft); font-size: 14px; }

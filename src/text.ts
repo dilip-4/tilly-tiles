@@ -144,6 +144,10 @@ const EN = {
   'settings.resetStars': 'Reset adventure stars',
   'settings.resetConfirm': 'Hold again to reset all stars',
   'settings.privacy': 'No ads, no accounts, nothing leaves this device.',
+  'settings.stats': 'Send anonymous play counts',
+  'settings.privacyStats': 'No ads, no accounts, no names. Only anonymous play counts, and switching them off deletes them.',
+  'settings.privacyLink': 'Privacy',
+  'home.privacy': 'Grown-ups: privacy',
   'settings.close': 'Done',
 
   'tut.skip': 'Skip',

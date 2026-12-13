@@ -13,12 +13,12 @@ A 3D magnetic tiles playset for kids aged 3–10 that runs in the browser and in
 - **Sound:** every sound is generated in the browser, plus vibration and a quiet bedtime mode. Tile names can be spoken aloud.
 - **My builds:** save builds with a picture, open them again, take a photo.
 - **For grown-ups:** a settings screen behind a press-and-hold gear, child lock, break reminder, colour-blind symbols.
-- **Privacy:** no ads, accounts, tracking or network calls. Settings, stars and builds stay on the device.
+- **Privacy:** no ads, no accounts, no outside trackers. Settings, stars and builds stay on the device. An ordinary build makes no network calls; the live build also sends anonymous play counts, which a grown-up can switch off (see [Player stats](#player-stats-and-the-admin-page)).
 - **Offline:** after the first visit it works with no internet.
 
 ## Run it
 
-Needs Node.js 20 or newer.
+Needs Node.js 22.13 or newer.
 
 ```bash
 npm install
@@ -38,6 +38,51 @@ Offline mode (the service worker) only runs in the production build. Use `npm ru
 - **HTTPS is required** for installing, offline mode and motion sensors. `localhost` is the only exception.
 - Paths are relative (`base: './'`), so it works from a sub-folder such as `https://you.github.io/tilly-tiles/`.
 - Serve `sw.js` with a short cache time, or no cache, so updates reach players. A new version downloads in the background and starts the next time the app is opened.
+
+## Player stats and the admin page
+
+The live build counts how the game is used, and a private page shows the totals: players per day, play time, what they play, every stage (started, finished, gave up, hints, stars), devices, slow devices and errors. It runs on one Cloudflare Worker with a D1 database, which also serves the game itself. Cloudflare's free plan is enough to start.
+
+**Set it up once**
+
+1. Make a free account at [cloudflare.com](https://dash.cloudflare.com/sign-up), then log in from this folder:
+
+   ```bash
+   npx wrangler login
+   ```
+
+2. Make the database, and copy the `database_id` it prints into [`wrangler.jsonc`](wrangler.jsonc):
+
+   ```bash
+   npx wrangler d1 create tilly-stats
+   ```
+
+3. Put an address parents can write to in [`.env.live`](.env.live) (`VITE_CONTACT_EMAIL`). It is shown on the privacy page, so it is public.
+
+4. Put the game online:
+
+   ```bash
+   npm run deploy
+   ```
+
+5. Choose the admin password, at least 12 characters. Until then nobody can log in:
+
+   ```bash
+   npx wrangler secret put ADMIN_PASSWORD
+   ```
+
+The game is then at the address `deploy` prints, the admin page at `/admin` and the privacy page at `/privacy`. After that, every update is just `npm run deploy`.
+
+**Good to know**
+
+- A "player" is a device: a random number made on it, with no name attached. Two children sharing a tablet count as one.
+- Everything that can be sent is listed in [`src/stats/protocol.ts`](src/stats/protocol.ts); the server throws away anything else. If you add to it, update [`privacy.html`](privacy.html) too.
+- Switching it off (Grown-ups → Send anonymous play counts) also deletes what that device sent. Browsers with Global Privacy Control start switched off.
+- Play with no internet is kept on the device and sent later. Everything is deleted after 90 days (`KEEP_DAYS`).
+- Children's data has its own laws in many countries (COPPA, GDPR, India's DPDP Act), and some may want a parent's yes *before* counting starts. Have someone qualified check before a wide launch.
+- If the game itself is hosted somewhere else, set `VITE_STATS_URL` to the Worker's full address (`https://.../api/stats`) and list the game's address in a `GAME_ORIGINS` variable in `wrangler.jsonc`.
+
+**Try it on this computer:** put `ADMIN_PASSWORD=something-long` in a file called `.dev.vars`, then run `npm run build:live` and `npm run server`, and open http://localhost:8787/admin.
 
 ## Debug panel
 
@@ -78,7 +123,10 @@ src/
   audio/                  generated sounds, what plays when, vibration, speech
   stages/                 Adventure: stage data, goals and checks, stars, screens
   storage/                settings, saved builds, checking saved data before loading
+  stats/                  anonymous play counts: what may be sent, and collecting it
+  admin/                  the private admin page
   ui/                     toolbars, tray, settings, My builds, how-to, debug panel, styles
+server/                   the stats server (Cloudflare Worker): login, saving counts, totals
 sw/sw.ts                  service worker (offline); built into dist/sw.js
 scripts/                  build helpers: service-worker plugin, icon drawing
 tests/                    unit tests (Vitest)

@@ -1,10 +1,13 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
+import { live, version } from './scripts/live-plugin.ts';
 import { serviceWorker } from './scripts/sw-plugin.ts';
 
-export default defineConfig({
+// `--mode live` is the build with player stats, for `npm run deploy`. Any other build has none.
+export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: [serviceWorker()],
+  plugins: [...(mode === 'live' ? [live(loadEnv(mode, process.cwd()))] : []), serviceWorker()],
+  define: { 'import.meta.env.VITE_VERSION': JSON.stringify(version()) },
   server: { host: true },
   build: {
     target: 'es2022',
@@ -13,6 +16,7 @@ export default defineConfig({
     // else stays well under this limit; the service worker keeps it offline.
     chunkSizeWarningLimit: 4500,
     rolldownOptions: {
+      input: mode === 'live' ? ['index.html', 'admin.html', 'privacy.html'] : ['index.html'],
       output: {
         codeSplitting: {
           groups: [
@@ -26,4 +30,4 @@ export default defineConfig({
   test: {
     environment: 'node',
   },
-});
+}));

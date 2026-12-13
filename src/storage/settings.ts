@@ -16,6 +16,8 @@ export interface Settings {
   childLock: boolean;
   /** Minutes before a gentle "time for a break" (0 = off). */
   screenTime: number;
+  /** Send anonymous play counts to the game's owner (only in builds that have somewhere to send them). */
+  stats: boolean;
 }
 
 const KEY = 'tilly.settings';
@@ -32,6 +34,7 @@ export const DEFAULT_SETTINGS: Settings = {
   symbols: false,
   childLock: true,
   screenTime: 0,
+  stats: true,
 };
 
 const bool = (v: unknown, d: boolean): boolean => (typeof v === 'boolean' ? v : d);
@@ -52,18 +55,26 @@ export function parseSettings(raw: string | null): Settings {
       symbols: bool(v.symbols, d.symbols),
       childLock: bool(v.childLock, d.childLock),
       screenTime: (SCREEN_TIME_CHOICES as readonly unknown[]).includes(v.screenTime) ? (v.screenTime as number) : d.screenTime,
+      stats: bool(v.stats, d.stats),
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
 }
 
+/** The browser itself says: don't track (Global Privacy Control). That always wins. */
+export const privacySignal = (): boolean =>
+  typeof navigator !== 'undefined' && (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true;
+
 export function loadSettings(): Settings {
+  let s: Settings;
   try {
-    return parseSettings(localStorage.getItem(KEY));
+    s = parseSettings(localStorage.getItem(KEY));
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    s = { ...DEFAULT_SETTINGS };
   }
+  if (privacySignal()) s.stats = false;
+  return s;
 }
 
 export function saveSettings(s: Settings): void {
