@@ -11,6 +11,10 @@ export interface SettingsHost {
   setShake(on: boolean): Promise<boolean>;
   replayTutorial(): void;
   resetStars(): void;
+  /** This build sends anonymous play counts. */
+  statsHere: boolean;
+  /** The browser's own privacy setting keeps them off. */
+  statsBlocked: boolean;
   vibrationSupported: boolean;
   shakeSupported: boolean;
 }
@@ -75,13 +79,14 @@ export class SettingsScreen {
     head.appendChild(done);
     sheet.appendChild(head);
 
-    const toggle = (k: 'sound' | 'bedtime' | 'vibration' | 'speech' | 'symbols' | 'childLock', icon: string, label: Key, hidden = false): void => {
+    const toggle = (k: 'sound' | 'bedtime' | 'vibration' | 'speech' | 'symbols' | 'childLock' | 'stats', icon: string, label: Key, hidden = false): void => {
       const row = this.row(icon, label, hidden);
       const i = document.createElement('input');
       i.type = 'checkbox';
       i.setAttribute('role', 'switch');
       i.checked = s[k];
       i.dataset.k = k;
+      if (k === 'stats') i.disabled = this.host.statsBlocked;
       i.addEventListener('input', () => this.set(k, i.checked));
       row.appendChild(i);
       sheet.appendChild(row);
@@ -147,6 +152,8 @@ export class SettingsScreen {
       this.set('screenTime', v),
     );
 
+    toggle('stats', '📊', 'settings.stats', !this.host.statsHere);
+
     const actions = document.createElement('div');
     actions.className = 'settings-actions';
     const tut = document.createElement('button');
@@ -162,7 +169,14 @@ export class SettingsScreen {
 
     const note = document.createElement('p');
     note.className = 'settings-privacy';
-    note.textContent = `🔐 ${t('settings.privacy')}`;
+    note.textContent = `🔐 ${t(this.host.statsHere ? 'settings.privacyStats' : 'settings.privacy')} `;
+    if (this.host.statsHere) {
+      const a = document.createElement('a');
+      a.href = './privacy';
+      a.target = '_blank';
+      a.textContent = t('settings.privacyLink');
+      note.appendChild(a);
+    }
     sheet.appendChild(note);
     this.el.replaceChildren(sheet);
   }

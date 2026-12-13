@@ -13,7 +13,7 @@ import { Tutorial, tutorialSeen } from '../ui/Tutorial';
 import { Effects } from './effects';
 import { closedShapeName } from '../snap/closedShape';
 import { COLOR_BY_ID, PALETTE } from '../tiles/palette';
-import { loadSettings, saveSettings, type Settings } from '../storage/settings';
+import { loadSettings, privacySignal, saveSettings, type Settings } from '../storage/settings';
 import { CameraController } from '../interaction/CameraController';
 import { InputRouter } from '../interaction/InputRouter';
 import { TileDragController } from '../interaction/TileDragController';
@@ -43,6 +43,7 @@ import { ToyDrag } from '../toys/ToyDrag';
 import { Toys, type Toy, type ToyKind } from '../toys/Toys';
 import { MARBLE_RADIUS, isTrack, middleOf, startFor, type TrackKind } from '../toys/track';
 import { FpsMeter } from './fps';
+import { STATS_URL, type Stats } from '../stats/Stats';
 import { Loop } from './loop';
 import {
   QUALITY_PROFILES,
@@ -133,6 +134,7 @@ export class App {
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly ui: HTMLElement,
+    private readonly stats: Stats,
   ) {
     this.qualitySetting = loadQualitySetting();
     const detected = detectQuality();
@@ -350,6 +352,8 @@ export class App {
         this.tutorial.start();
       },
       resetStars: () => this.adventure.resetProgress(),
+      statsHere: !!STATS_URL,
+      statsBlocked: privacySignal(),
       vibrationSupported: typeof navigator.vibrate === 'function',
       shakeSupported: deviceShakeSupported(),
     });
@@ -369,6 +373,7 @@ export class App {
 
     this.adventure = new Adventure({
       ui,
+      stats: this.stats,
       scene: this.stage.scene,
       tiles: this.tiles,
       events: this.events,
@@ -412,6 +417,9 @@ export class App {
       if (document.visibilityState === 'hidden') this.adventure.persist();
     });
     window.addEventListener('pagehide', () => this.adventure.persist());
+
+    this.stats.place = () => this.adventure.place;
+    this.stats.fps = () => this.fps.fps;
 
     this.observeResize();
     this.loop.bindVisibility();
@@ -692,6 +700,7 @@ export class App {
     this.ui.classList.toggle('symbols', s.symbols);
     this.speech.enabled = s.speech;
     this.breakTimer.set(s.screenTime);
+    this.stats.setOn(s.stats);
     this.audio.configure(s.sound, s.volume, s.bedtime);
     this.haptics.enabled = s.vibration;
   }

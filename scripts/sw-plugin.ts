@@ -13,7 +13,7 @@ export function serviceWorker(): Plugin {
     name: 'tilly-service-worker',
     apply: 'build',
     async generateBundle(_, bundle) {
-      const files = Object.keys(bundle).filter((f) => !f.endsWith('.map') && f !== 'sw.js');
+      const files = Object.keys(bundle).filter((f) => !f.endsWith('.map') && f !== 'sw.js' && !/(^|\/)(admin|privacy|_headers)\b/.test(f));
       const hash = createHash('sha256');
       for (const f of files.sort()) {
         const item = bundle[f];
@@ -27,7 +27,7 @@ export function serviceWorker(): Plugin {
         readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : [relative(pub, join(dir, n)).split(sep).join('/')]));
       const publicFiles = walk(pub);
       for (const f of publicFiles) hash.update(readFileSync(join(pub, f)));
-      const precache = ['./', './index.html', ...[...files.filter((f) => f !== 'index.html'), ...publicFiles].map((f) => `./${f}`)];
+      const precache = ['./', ...[...files.filter((f) => f !== 'index.html'), ...publicFiles].map((f) => `./${f}`)];
       const version = hash.digest('hex').slice(0, 12);
       const src = readFileSync(new URL('../sw/sw.ts', import.meta.url), 'utf8');
       const js = (await transformWithOxc(src, 'sw.ts', { lang: 'ts' })).code

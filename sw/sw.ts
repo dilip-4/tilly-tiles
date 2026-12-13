@@ -31,9 +31,13 @@ self.addEventListener('message', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
-  // Pages: the cached app shell (works with no network at all).
+  // The server's answers, and the pages that aren't the game, always come from the network.
+  const path = new URL(req.url).pathname.slice(new URL(self.registration.scope).pathname.length);
+  if (/^(api\/|admin\b|privacy\b)/.test(path)) return;
+  // Pages: the cached app shell (works with no network at all). Kept as './', not './index.html': some
+  // hosts redirect that one, and a browser won't open a page from a redirected copy.
   if (req.mode === 'navigate') {
-    e.respondWith(caches.match('./index.html', { ignoreSearch: true, ignoreVary: true }).then((r) => r ?? fetch(req)));
+    e.respondWith(caches.match('./', { ignoreSearch: true, ignoreVary: true }).then((r) => r ?? fetch(req)));
     return;
   }
   // Files: cache first; anything new gets stored for next time.

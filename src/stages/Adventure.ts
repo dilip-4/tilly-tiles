@@ -17,10 +17,14 @@ import { StageRunner } from './StageRunner';
 import { tooMany, type RecipeRow } from './recipe';
 import { cleanBuild } from '../storage/buildData';
 import { WORLDS, findStage, nextStage, type StageDef } from './stages';
+import { STATS_URL, type Stats } from '../stats/Stats';
+import type { Place } from '../stats/protocol';
 import { dailyStage, dayKey, isDaily, loadDaily, recordDaily, type DailyResults } from './daily';
 
 /** What Adventure needs from the app. */
 export interface AdventureHost {
+  /** Anonymous play counts. */
+  stats: Stats;
   ui: HTMLElement;
   scene: THREE.Scene;
   tiles: TileManager;
@@ -177,7 +181,15 @@ export class Adventure {
 
   // ---------- Screens ----------
 
+  /** Where the child is, for the anonymous play counts. */
+  get place(): Place {
+    if (this.mode === 'free') return 'free';
+    if (this.mode !== 'stage') return 'menu';
+    return this.runner && isDaily(this.runner.stage.id) ? 'daily' : 'adventure';
+  }
+
   private show(mode: Mode): void {
+    if (mode !== 'stage') this.host.stats.stageLeft();
     this.mode = mode;
     this.home.classList.toggle('open', mode === 'home');
     this.map.classList.toggle('open', mode === 'map');
@@ -206,6 +218,14 @@ export class Adventure {
     );
     const daily = button('home-daily', '', t('daily.title'), () => this.openDaily());
     s.append(title, choices, daily);
+    if (STATS_URL) {
+      const a = document.createElement('a');
+      a.className = 'home-privacy';
+      a.href = './privacy';
+      a.target = '_blank';
+      a.textContent = t('home.privacy');
+      s.appendChild(a);
+    }
     this.host.ui.appendChild(s);
     return s;
   }
@@ -340,6 +360,7 @@ export class Adventure {
     window.clearTimeout(this.finishTimer);
     this.quakeBtn.hidden = stage.goal.kind !== 'quake';
     this.quakeBtn.classList.remove('ready');
+    this.host.stats.stageStart(stage.id);
     const r = new StageRunner(this.host.scene, stage, this.host.tiles);
     this.runner = r;
     this.host.loadBuild(EMPTY);
@@ -483,6 +504,7 @@ export class Adventure {
     const r = this.runner;
     if (!r || this.finishing) return;
     r.hintUsed = true;
+    this.host.stats.stageHint();
     this.hintBtn.classList.remove('nudge');
     const g = r.stage.goal;
     if (g.kind === 'pattern' && g.count) {
@@ -567,6 +589,7 @@ export class Adventure {
     if (!r) return;
     this.finishing = true;
     const stars = starsFor(r.hintUsed, bonus);
+    this.host.stats.stageDone(stars);
     if (isDaily(r.stage.id)) {
       this.daily = recordDaily(this.daily, r.stage.id.slice('daily-'.length), stars);
     } else {
